@@ -1,3 +1,4 @@
+const { buildVersion } = require("../../utils/buildVersion");
 const {
   SlashCommandBuilder,
   EmbedBuilder,
@@ -29,7 +30,7 @@ module.exports = {
 
     const botInfoEmbed = new EmbedBuilder()
       .setAuthor({
-        name: `YINLA v${require("../../../package.json").version}`,
+        name: `YINLA ${buildVersion()}`,
       })
       .setTitle("機器人狀態")
       .setThumbnail(client.user.displayAvatarURL())
