@@ -88,7 +88,13 @@ async function sendDiscordWebhook(payload, {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (response.ok) return response;
+    if (response.ok) {
+      const message = await response.json().catch(() => null);
+      if (response.status !== 200 || typeof message?.id !== "string" || !/^[1-9]\d{16,19}$/.test(message.id)) {
+        throw new Error("Delivery uncertain. Missing Discord message receipt");
+      }
+      return response;
+    }
 
     let errorPayload = null;
     try {

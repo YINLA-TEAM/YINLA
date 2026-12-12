@@ -55,7 +55,7 @@ test("只有已發布的正式版可公告，Webhook 會依 429 指示重試", a
       calls += 1;
       return calls === 1
         ? response(429, { retry_after: 0.001 })
-        : response(200, { id: "message" });
+        : response(200, { id: "123456789012345678" });
     },
     sleepFn: async (delay) => delays.push(delay),
   });
@@ -119,7 +119,7 @@ test("Bound Discord retry delays and avoid arbitrary URL leaks", async () => {
 });
 
 const { PENDING_MARKER } = require("../scripts/announce-release");
-function delivery(failAt) {
+function delivery(failAt, receipt = response(200, { id: "123456789012345678" })) {
   const release = { id: 77, tag_name: "0.28.1", draft: false, prerelease: false,
     published_at: "2026-08-20T00:00:00Z", body: "Reviewed",
     html_url: "https://github.com/YINLA-TEAM/YINLA/releases/tag/0.28.1" };
@@ -133,6 +133,10 @@ function delivery(failAt) {
       assert.ok(init.signal instanceof AbortSignal);
       if (init.method === "POST") assert.equal(init.headers.Authorization, undefined);
       if (sent.length === failAt) return response(503, {});
+      if (init.method === "POST") {
+        assert.equal(url.searchParams.get("wait"), "true");
+        return receipt;
+      }
       if (init.method === "PATCH") release.body = JSON.parse(init.body).body;
       return response(200, { ...release });
     },
@@ -147,6 +151,17 @@ test("reserve delivery before posting, then mark delivery on the current release
   assert.equal(release.body, "Reviewed\n\n" + ANNOUNCEMENT_MARKER);
   await announceRelease(release, options);
   assert.equal(sent.length, 5);
+});
+
+test("leave delivery pending when Discord returns no valid message receipt", async () => {
+  for (const result of [response(204), new Response("invalid"), response(200, {}),
+    response(200, { id: 123 }), response(200, { id: "invalid" })]) {
+    const { release, sent, options } = delivery(null, result);
+    await assert.rejects(announceRelease({ ...release }, options), /uncertain/);
+    assert.ok(release.body.includes(PENDING_MARKER));
+    await assert.rejects(announceRelease(release, options), /uncertain/);
+    assert.deepEqual(sent, ["GET", "PATCH", "POST"]);
+  }
 });
 
 for (const attempt of [1, 2, 3, 4, 5]) {
