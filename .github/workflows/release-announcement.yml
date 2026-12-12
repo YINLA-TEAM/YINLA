@@ -4,8 +4,7 @@ on:
   release:
     types: [published]
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release-announcement-${{ github.event.release.id }}
@@ -13,12 +12,29 @@ concurrency:
 
 jobs:
   announce:
-    if: github.event.release.draft == false && github.event.release.prerelease == false
-    runs-on: ubuntu-latest
+    name: Post release announcement
+    if: >-
+      github.repository == 'YINLA-TEAM/YINLA' &&
+      github.event.release.draft == false &&
+      github.event.release.prerelease == false
+    environment: release-announcement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write # Append the deduplication marker to the release body
     steps:
-      - name: Check out release tooling
-        uses: actions/checkout@v4
-
+      - name: Use trusted main tooling, never run the tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the released commit to be on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
       - name: Post Discord announcement
         env:
           DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}

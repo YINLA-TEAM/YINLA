@@ -1,0 +1,166 @@
+name: Verify
+
+on:
+  pull_request:
+  workflow_call:
+    outputs:
+      image_name:
+        value: ${{ jobs.image.outputs.name }}
+      image_hash:
+        value: ${{ jobs.image.outputs.hash }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: JavaScript and commands
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # release tests compare historical tags
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run check:syntax
+      - run: npm run lint
+      - name: Unit, integration, command registration, localization and coverage
+        run: npm run coverage
+      - name: Generate production SBOM
+        run: npm sbom --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  dependencies:
+    name: Dependency review and audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          base-ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fail-on-severity: moderate
+          fail-on-scopes: runtime, development, unknown
+          deny-packages: pkg:npm/axios@1.14.1, pkg:npm/axios@0.30.4, pkg:npm/plain-crypto-js@4.2.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm audit --ignore-scripts --audit-level=high --registry=https://registry.npmjs.org/
+
+  codeql:
+    name: CodeQL
+    permissions:
+      contents: read
+      security-events: read # CodeQL Action status endpoints
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          dependency-caching: false
+          trap-caching: false
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          upload: never
+          upload-database: false
+          output: ${{ runner.temp }}/results
+      - name: Reject missing, incomplete or nonempty security results
+        run: |
+          jq -r '.runs[].results[] | .ruleId' "$RUNNER_TEMP"/results/*.sarif | sort | uniq -c
+          jq -se '
+            length > 0 and all(.[];
+              (.runs | type == "array" and length > 0) and all(.runs[];
+                .tool.driver.name == "CodeQL" and
+                all(.invocations[]?; .executionSuccessful == true) and
+                (.results | type == "array" and length == 0)
+              )
+            )' "$RUNNER_TEMP"/results/*.sarif
+
+  workflows:
+    name: Workflows and secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash scripts/ci-tool.sh actionlint
+      - run: bash scripts/ci-tool.sh zizmor --offline --persona=auditor .github
+      - run: bash scripts/ci-tool.sh gitleaks git --redact --log-opts=HEAD .
+
+  image:
+    name: Docker build and scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      name: ${{ steps.save.outputs.name }}
+      hash: ${{ steps.save.outputs.hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and check startup offline
+        run: |
+          docker build --pull --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "yinla:$GITHUB_SHA" .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            "yinla:$GITHUB_SHA" node src/preflight.js
+      - name: Scan OS and application packages
+        run: |
+          bash scripts/ci-tool.sh trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL \
+            --exit-code 1 --no-progress "yinla:$GITHUB_SHA"
+      - name: Seal the verified main image
+        id: save
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker save --output "$RUNNER_TEMP/image.tar" "yinla:$GITHUB_SHA"
+          echo "hash=$(sha256sum "$RUNNER_TEMP/image.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "name=image-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: ${{ steps.save.outputs.name }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [quality, dependencies, codeql, workflows, image]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require each expected result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            keys == ["codeql", "dependencies", "image", "quality", "workflows"] and
+            all(.[]; .result == "success")
+          ' <<< "$RESULTS"

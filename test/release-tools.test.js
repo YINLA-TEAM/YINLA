@@ -195,3 +195,112 @@ test("已寫入送達標記的 Release 不會再次呼叫 Discord", async () => 
   assert.deepEqual(result, { skipped: "already-announced" });
   assert.equal(calls, 0);
 });
+
+test("Require a newer stable release matching the package version and target", () => {
+  const { validateCandidate } = require("../scripts/generate-release-notes");
+  const target = "6675e9067c664b6a826d3c1abbfe6a834914e55d";
+  validateCandidate("0.28.1", "0.28.1", target);
+  for (const version of ["00.28.1", "0.28.01", "0.28.1\n", "0.28.1-beta", "0.28.1+meta"]) {
+    assert.throws(() => validateVersion(version));
+  }
+  assert.throws(() => validateCandidate("0.28.2", "0.28.1", target));
+  assert.throws(() => validateCandidate("0.28.0", "0.28.0", target));
+  assert.throws(() => validateCandidate("0.27.1", "0.27.1", target));
+  assert.throws(() => validateCandidate("0.28.1", "0.28.1", "-h"));
+});
+
+test("Reject links, markup and control characters in generated entries", () => {
+  for (const value of ["更新 https://example.test", "修正 @username", "加入 <span>提醒", "修正錯誤\u202enu", "修正 **推播**"]) {
+    assert.throws(() => validateOutline({ added: [value], improved: [], fixed: [] }));
+  }
+});
+
+test("Never send the release AI key over HTTP, URL credentials, or redirects", async () => {
+  const requests = [];
+  const ai = {
+    version: "0.28.1", changes: {}, apiKey: "test-key", model: "test",
+    fetchFn: async (url, options) => {
+      requests.push({ url, options });
+      return response(302, {});
+    },
+  };
+  for (const baseUrl of ["http://ai.example.test", "https://user:password@ai.example.test", "https://ai.example.test?query"]) {
+    await assert.rejects(requestAiOutline({ ...ai, baseUrl }));
+  }
+  assert.equal(requests.length, 0);
+  await assert.rejects(requestAiOutline({ ...ai, baseUrl: "https://ai.example.test/v1" }));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].options.redirect, "error");
+  assert.ok(requests[0].options.signal instanceof AbortSignal);
+});
+
+test("Reject invalid webhook endpoints before sending any content", async () => {
+  let requests = 0;
+  for (const webhookUrl of ["http://discord.com/api/webhooks/1/token", "https://discord.com.example.test/api/webhooks/1/token", "https://user@discord.com/api/webhooks/1/token", "https://discord.com/api/other"]) {
+    await assert.rejects(sendDiscordWebhook({}, {
+      webhookUrl,
+      fetchFn: async () => {
+        requests++;
+        return response(200, {});
+      },
+    }));
+  }
+  assert.equal(requests, 0);
+});
+
+test("Bound Discord retry delays and avoid arbitrary URL leaks", async () => {
+  const webhookUrl = "https://discord.com/api/webhooks/1/token";
+  const attempts = [];
+  const delays = [];
+  await assert.rejects(sendDiscordWebhook({}, {
+    webhookUrl,
+    fetchFn: async (url, options) => {
+      attempts.push(options);
+      return response(429, { retry_after: 999 });
+    },
+    sleepFn: async (ms) => delays.push(ms),
+  }));
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(delays, []);
+  assert.equal(attempts[0].redirect, "error");
+  assert.ok(attempts[0].signal instanceof AbortSignal);
+  await assert.rejects(sendDiscordWebhook({}, {
+    webhookUrl, fetchFn: async () => { throw new Error(webhookUrl); },
+  }), (error) => !error.message.includes(webhookUrl));
+});
+
+test("Update the current release body only after accepted delivery", async () => {
+  const release = {
+    id: 77,
+    tag_name: "0.28.1",
+    draft: false,
+    prerelease: false,
+    published_at: "2026-08-20T00:00:00Z",
+    body: "Original",
+    html_url: "https://github.com/YINLA-TEAM/YINLA/releases/tag/0.28.1",
+  };
+  const sent = [];
+  const options = {
+    repository: "YINLA-TEAM/YINLA",
+    token: "test-key",
+    webhookUrl: "https://discord.com/api/webhooks/1/token",
+    fetchFn: async (url, init) => {
+      sent.push({ url: String(url), init });
+      return response(200, { ...release, body: "Edited" });
+    },
+  };
+  assert.deepEqual(await announceRelease(release, options), { announced: true });
+  assert.deepEqual(sent.map(item => item.init.method || "GET"), ["POST", "GET", "PATCH"]);
+  assert.equal(sent[0].init.headers.Authorization, undefined);
+  assert.ok(sent.every(({ init }) => init.redirect === "error" && init.signal instanceof AbortSignal));
+  assert.equal(JSON.parse(sent[2].init.body).body, "Edited\n\n" + ANNOUNCEMENT_MARKER);
+  sent.length = 0;
+  await assert.rejects(announceRelease(release, {
+    ...options,
+    fetchFn: async (_url, init) => {
+      sent.push(init.method);
+      return response(403, {});
+    },
+  }));
+  assert.deepEqual(sent, ["POST"]);
+});

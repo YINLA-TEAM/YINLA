@@ -4,10 +4,29 @@ const fs = require("node:fs/promises");
 
 const ANNOUNCEMENT_MARKER = "<!-- yinla-discord-announced -->";
 const MAX_EMBED_DESCRIPTION = 3900;
-const MAX_RETRIES = 3;
+const MAX_ATTEMPTS = 3;
+const MAX_RETRY_DELAY_MS = 30_000;
+
+async function request(fetchFn, url, options) {
+  try {
+    return await fetchFn(url, { ...options, signal: AbortSignal.timeout(15_000), redirect: "error" });
+  } catch {
+    throw new Error("Release 公告請求失敗或逾時");
+  }
+}
+
+function validateWebhookUrl(value) {
+  const url = URL.parse(value);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.port ||
+      !/^(?:(?:ptb|canary)\.)?discord(?:app)?\.com$/.test(url.hostname) ||
+      !/^\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(url.pathname)) {
+    throw new Error("請設定有效的 Discord Webhook HTTPS URL");
+  }
+  return url;
+}
 
 function isEligibleRelease(release) {
-  return Boolean(release && !release.draft && !release.prerelease && release.published_at);
+  return Boolean(release && release.draft === false && release.prerelease === false && release.published_at);
 }
 
 function removeAnnouncementMarker(body = "") {
@@ -56,7 +75,7 @@ function getRetryDelay(response, payload) {
 }
 
 function sleep(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  return new Promise((resolve) => { setTimeout(resolve, milliseconds); });
 }
 
 async function sendDiscordWebhook(payload, {
@@ -64,20 +83,11 @@ async function sendDiscordWebhook(payload, {
   fetchFn = fetch,
   sleepFn = sleep,
 } = {}) {
-  if (!webhookUrl) throw new Error("未設定 DISCORD_RELEASE_WEBHOOK_URL");
-  let url;
-  try {
-    url = new URL(webhookUrl);
-  } catch {
-    throw new Error("DISCORD_RELEASE_WEBHOOK_URL 不是有效 URL");
-  }
-  if (url.protocol !== "https:") {
-    throw new Error("DISCORD_RELEASE_WEBHOOK_URL 必須使用 HTTPS");
-  }
+  const url = validateWebhookUrl(webhookUrl);
   url.searchParams.set("wait", "true");
 
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
-    const response = await fetchFn(url, {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const response = await request(fetchFn, url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -91,12 +101,15 @@ async function sendDiscordWebhook(payload, {
       // Discord 可能回傳沒有 JSON body 的暫時性錯誤。
     }
     const retryable = response.status === 429 || response.status >= 500;
-    if (!retryable || attempt === MAX_RETRIES) {
+    if (!retryable || attempt === MAX_ATTEMPTS) {
       throw new Error(`Discord Webhook 發送失敗（HTTP ${response.status}）`);
     }
     const delay = response.status === 429
       ? getRetryDelay(response, errorPayload)
       : 1000 * 2 ** (attempt - 1);
+    if (delay > MAX_RETRY_DELAY_MS) {
+      throw new Error("Discord Webhook 限流時間過長，請稍後重試");
+    }
     await sleepFn(delay);
   }
 }
@@ -106,13 +119,18 @@ async function markAnnouncementSent(release, {
   token,
   fetchFn = fetch,
 } = {}) {
-  if (!repository || !/^[^/]+\/[^/]+$/.test(repository)) {
+  if (!repository || !/^[\w-]+\/[\w.-]+$/.test(repository)) {
     throw new Error("GITHUB_REPOSITORY 格式無效");
   }
   if (!token) throw new Error("未設定 GITHUB_TOKEN");
-  const body = removeAnnouncementMarker(release.body ?? "");
+  const current = await getCurrentRelease(release.id, { repository, token, fetchFn });
+  if (!isEligibleRelease(current) || current.id !== release.id || current.tag_name !== release.tag_name) {
+    throw new Error("Release 已變更，請手動確認公告狀態");
+  }
+  const body = removeAnnouncementMarker(current.body ?? "");
   const updatedBody = `${body}${body ? "\n\n" : ""}${ANNOUNCEMENT_MARKER}`;
-  const response = await fetchFn(
+  const response = await request(
+    fetchFn,
     `https://api.github.com/repos/${repository}/releases/${release.id}`,
     {
       method: "PATCH",
@@ -138,11 +156,12 @@ async function getCurrentRelease(releaseId, {
   if (!Number.isInteger(releaseId) || releaseId <= 0) {
     throw new Error("GitHub Release ID 無效");
   }
-  if (!repository || !/^[^/]+\/[^/]+$/.test(repository)) {
+  if (!repository || !/^[\w-]+\/[\w.-]+$/.test(repository)) {
     throw new Error("GITHUB_REPOSITORY 格式無效");
   }
   if (!token) throw new Error("未設定 GITHUB_TOKEN");
-  const response = await fetchFn(
+  const response = await request(
+    fetchFn,
     `https://api.github.com/repos/${repository}/releases/${releaseId}`,
     {
       headers: {
@@ -155,7 +174,11 @@ async function getCurrentRelease(releaseId, {
   if (!response.ok) {
     throw new Error(`無法取得目前 Release 狀態（GitHub HTTP ${response.status}）`);
   }
-  return response.json();
+  try {
+    return await response.json();
+  } catch {
+    throw new Error("GitHub 回傳的 Release 格式無效");
+  }
 }
 
 async function announceRelease(release, options) {
@@ -179,6 +202,10 @@ async function main() {
     token: process.env.GITHUB_TOKEN,
   };
   const release = await getCurrentRelease(event.release?.id, options);
+  if (release.id !== event.release.id || release.tag_name !== event.release.tag_name ||
+      release.html_url !== event.release.html_url) {
+    throw new Error("Release 已變更，請重新確認");
+  }
   const result = await announceRelease(release, options);
   process.stdout.write(`${result.announced ? "Discord Release 公告已發送" : `略過公告：${result.skipped}`}\n`);
 }
@@ -200,5 +227,5 @@ module.exports = {
   markAnnouncementSent,
   removeAnnouncementMarker,
   sendDiscordWebhook,
-  validateWebhookUrl: (value) => new URL(value),
+  validateWebhookUrl,
 };
