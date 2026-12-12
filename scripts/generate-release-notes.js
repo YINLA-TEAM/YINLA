@@ -4,16 +4,29 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-const STABLE_SEMVER = /^\d+\.\d+\.\d+$/;
+const STABLE_SEMVER = /^(?:0|[1-9]\d{0,14})(?:\.(?:0|[1-9]\d{0,14})){2}$/;
 const MAX_COMMITS = 150;
 const MAX_FILES = 300;
 const MAX_RENDERED_LENGTH = 3500;
 
 function validateVersion(version) {
-  if (!STABLE_SEMVER.test(version ?? "")) {
+  if (typeof version !== "string" || !STABLE_SEMVER.test(version)) {
     throw new Error("版本必須是穩定版 SemVer，例如 0.28.1");
   }
   return version;
+}
+
+function validateCandidate(version, packageVersion, target) {
+  validateVersion(version);
+  if (version !== packageVersion || !/^[a-f0-9]{40}$/.test(target)) {
+    throw new Error("版本或目標提交與目前建置不符");
+  }
+  const parts = version.split(".").map(Number);
+  const previous = findPreviousStableTag(target).split(".").map(Number);
+  const firstDifference = parts.findIndex((part, index) => part !== previous[index]);
+  if (firstDifference === -1 || parts[firstDifference] < previous[firstDifference]) {
+    throw new Error("版本必須比上一個穩定版更新");
+  }
 }
 
 function runGit(args) {
@@ -21,7 +34,7 @@ function runGit(args) {
 }
 
 function resolveCommit(ref) {
-  return runGit(["rev-parse", "--verify", `${ref}^{commit}`]);
+  return runGit(["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
 }
 
 function findPreviousStableTag(target) {
@@ -113,8 +126,13 @@ async function requestAiOutline({ version, changes, apiKey, model, baseUrl, fetc
     );
   }
 
+  const url = URL.parse(baseUrl);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error("LiteLLM Proxy URL 必須使用 HTTPS 且不可包含帳密、查詢或片段");
+  }
   const response = await fetchFn(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
+    redirect: "error",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -126,6 +144,8 @@ async function requestAiOutline({ version, changes, apiKey, model, baseUrl, fetc
       max_tokens: 900,
     }),
     signal: AbortSignal.timeout(120000),
+  }).catch(() => {
+    throw new Error("LiteLLM Proxy 請求失敗或逾時");
   });
 
   let payload;
@@ -153,13 +173,16 @@ function cleanItem(value, category) {
     throw new Error(`${category} 必須是文字陣列`);
   }
   const item = value.trim();
+  if ([...item].some((char) => char.codePointAt(0) < 32) || /[\u2028-\u202e\u2066-\u2069]/.test(item)) {
+    throw new Error("內容不可包含控制字元");
+  }
   if (item.length < 4 || item.length > 160 || /[\r\n]/.test(item)) {
     throw new Error(`${category} 的每個項目必須是 4 到 160 字的一行文字`);
   }
   if (!/[\u4e00-\u9fff]/.test(item)) {
     throw new Error(`${category} 的每個項目必須使用繁體中文`);
   }
-  if (/[`#\[\]]/.test(item) || /<@|@(everyone|here)/i.test(item)) {
+  if (/[`#[\]]/.test(item) || /[@<>*~|\\]|https?:|www\./i.test(item)) {
     throw new Error(`${category} 不可包含 Markdown、提及或標籤`);
   }
   return item;
@@ -264,6 +287,7 @@ module.exports = {
   getReleaseAiConfig,
   renderReleaseNotes,
   requestAiOutline,
+  validateCandidate,
   validateOutline,
   validateVersion,
 };
