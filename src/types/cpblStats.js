@@ -121,16 +121,17 @@ async function fetchGameDetail(gameId) {
 
 // 取某年一軍球隊戰績（上/下半季 + 全年），給 standing.js 用
 async function fetchStandings(year) {
-  const data = await cpblCached(`stats_standings:${year}`, 60000, () =>
-    statsApi(`/home?TeamRecordsYear=${year}`)
-  );
-  const tr = data.TeamRecords?.A;
-  if (!tr || ![tr.FirstHalf, tr.SecondHalf, tr.FullYear].some(Array.isArray)) throw new Error("Invalid standings");
-  return {
-    firstHalf: tr.FirstHalf || [],
-    secondHalf: tr.SecondHalf || [],
-    fullYear: tr.FullYear || [],
-  };
+  return cpblCached(`stats_standings:${year}`, 60000, async () => {
+    const data = await statsApi(`/home?TeamRecordsYear=${year}`);
+    const tr = data.TeamRecords?.A;
+    const tables = [tr?.FirstHalf, tr?.SecondHalf, tr?.FullYear].filter(table => table != null);
+    if (!tables.length || !tables.every(Array.isArray)) throw new Error("Invalid standings");
+    return {
+      firstHalf: tr.FirstHalf ?? [],
+      secondHalf: tr.SecondHalf ?? [],
+      fullYear: tr.FullYear ?? [],
+    };
+  });
 }
 
 // 取球員照片網址（取代被擋的 www.cpbl.com.tw 爬蟲）；失敗或無照片回 null

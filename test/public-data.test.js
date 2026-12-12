@@ -25,6 +25,16 @@ test("public fetch rejects oversized bodies, non-success and aborts a stalled re
   assert.equal(api.defaults.maxRedirects, 0);
 });
 
+test("malformed CPBL standings never mask a subsequent valid response", async t => {
+  const queue = [{}, { TeamRecords: { A: { FirstHalf: {}, FullYear: [] } } },
+    { TeamRecords: { A: { FullYear: ["valid"] } } }];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ Data: queue.shift() }));
+  await assert.rejects(fetchStandings(2025), /Invalid standings/);
+  await assert.rejects(fetchStandings(2025), /Invalid standings/);
+  assert.deepEqual(await fetchStandings(2025), { firstHalf: [], secondHalf: [], fullYear: ["valid"] });
+  assert.equal(queue.length, 0);
+});
+
 test("CPBL accepts the stats origin only, rejects bad data and observes cooldown", async (t) => {
   const queue = [{ Data: { Games: [] } }, {}, { Data: { TeamRecords: { A: { FullYear: [] } } } }];
   const calls = [];
