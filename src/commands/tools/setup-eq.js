@@ -1,3 +1,4 @@
+const { withGuildLock, authorize } = require("../../utils/setup");
 const {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -41,31 +42,18 @@ module.exports = {
         )
     ),
 
-  async execute(interaction) {
+  execute: withGuildLock(async (interaction) => {
     const { options } = interaction;
 
     const eqChannel = options.getChannel("channel");
 
-    if (
-      !interaction.guild.members.me.permissions.has(
-        PermissionFlagsBits.Administrator
-      )
-    ) {
-      const no_admin_msg = new EmbedBuilder()
-        .setTitle(`❌ **你沒有權限** 或者 **機器人沒有頻道權限**`)
-        .setDescription('機器人必須擁有 **"管理頻道(Manage Channels)"** 的權限')
-        .setColor(`Red`);
-
-      interaction.reply({
-        embeds: [no_admin_msg],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
+    const action = options.getString("setup-remove");
+    if (!await authorize(interaction, eqChannel, action === "移除")) return;
+    if (!["建立", "移除"].includes(action)) throw new Error("Invalid settings action");
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const data = await eqSchema.findOne({ Guild: interaction.guild.id });
 
-    if (!data && interaction.options.getString("setup-remove") == "建立") {
+    if (!data && action === "建立") {
       await eqSchema.create({
         Guild: interaction.guild.id,
         Channel: eqChannel.id,
@@ -74,27 +62,26 @@ module.exports = {
         .setTitle(`✅ 成功設定 **地震報告推播**`)
         .setColor(`Green`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [success_create_eq_msg],
       });
-    } else if (interaction.options.getString("setup-remove") == "建立") {
+    } else if (action === "建立") {
       const err_create_eq_msg = new EmbedBuilder()
         .setTitle(`❌ 請確認是否有設定過推播頻道`)
         .setColor(`Red`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [err_create_eq_msg],
-        flags: MessageFlags.Ephemeral,
       });
-    } else if (interaction.options.getString("setup-remove") == "移除") {
-      await eqSchema.deleteOne({
+    } else if (action === "移除") {
+      await eqSchema.deleteMany({
         Guild: interaction.guild.id,
       });
       const rm_eq_msg = new EmbedBuilder()
         .setTitle(`✅ 成功移除推播頻道`)
         .setColor(`Green`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [rm_eq_msg],
       });
     } else {
@@ -102,10 +89,9 @@ module.exports = {
         .setTitle(`⚠️ 發生錯誤`)
         .setColor(`Red`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [err_EQ],
-        flags: MessageFlags.Ephemeral,
       });
     }
-  },
+  }),
 };

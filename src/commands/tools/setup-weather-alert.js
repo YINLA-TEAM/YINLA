@@ -1,3 +1,4 @@
+const { withGuildLock, authorize } = require("../../utils/setup");
 const {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -38,26 +39,17 @@ module.exports = {
         .setDescription("是否在推播與查詢指令中顯示 AI 摘要")
     ),
 
-  async execute(interaction) {
+  execute: withGuildLock(async (interaction) => {
     const action = interaction.options.getString("action");
     const channel = interaction.options.getChannel("channel");
 
+    if (!await authorize(interaction, channel, action === "remove")) return;
+    if (!["remove", "upsert"].includes(action)) throw new Error("Invalid settings action");
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     if (action === "remove") {
-      await weatherAlertChannelSchema.deleteOne({ Guild: interaction.guild.id });
-      await interaction.reply({
+      await weatherAlertChannelSchema.deleteMany({ Guild: interaction.guild.id });
+      await interaction.editReply({
         embeds: [new EmbedBuilder().setColor("Green").setTitle("✅ 已移除天氣警特報推播")],
-      });
-      return;
-    }
-
-    if (!channel) {
-      await interaction.reply({
-        embeds: [
-          new EmbedBuilder()
-            .setColor("Red")
-            .setTitle("❌ 請選擇接收天氣警特報的文字頻道"),
-        ],
-        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -74,7 +66,7 @@ module.exports = {
       { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );
 
-    await interaction.reply({
+    await interaction.editReply({
       embeds: [
         new EmbedBuilder()
           .setColor("Green")
@@ -82,5 +74,5 @@ module.exports = {
           .setDescription(`推播頻道：${channel}\nAI 摘要：${aiSummaryEnabled ? "已啟用" : "未啟用"}`),
       ],
     });
-  },
+  }),
 };

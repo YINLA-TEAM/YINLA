@@ -1,3 +1,4 @@
+const { withGuildLock, authorize, assignable } = require("../../utils/setup");
 const {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -50,63 +51,33 @@ module.exports = {
       option
         .setName("歡迎訊息")
         .setDescription("設定歡迎訊息")
+        .setMaxLength(4096)
         .setRequired(false)
     ),
 
-  async execute(interaction) {
+  execute: withGuildLock(async (interaction) => {
     const { options } = interaction;
 
     const welcomeChannel = options.getChannel("頻道");
     const welcomeMessage = options.getString("歡迎訊息");
     const roleId = options.getRole("加入應得的身分組");
 
-    if (
-      !interaction.guild.members.me.permissions.has(
-        PermissionFlagsBits.Administrator
-      )
-    ) {
-      const no_admin_msg = new EmbedBuilder()
-        .setTitle(`❌ **你沒有權限** 或者 **機器人沒有頻道權限**`)
-        .setDescription('機器人必須擁有 **"管理頻道(Manage Channels)"** 的權限')
-        .setColor(`Red`);
-
-      interaction.reply({
-        embeds: [no_admin_msg],
+    const action = options.getString("setup-remove");
+    if (!await authorize(interaction, welcomeChannel, action === "移除")) return;
+    if (!["建立", "移除"].includes(action)) throw new Error("Invalid settings action");
+    if (action === "建立" && welcomeMessage?.length > 4096) {
+      return interaction.reply({ content: "歡迎訊息最多 4,096 字。", flags: MessageFlags.Ephemeral });
+    }
+    if (action === "建立" && roleId && !assignable(interaction.guild, roleId)) {
+      return interaction.reply({
+        content: "無法設定此身分組。請確認權限、身分組順序及管理員限制。",
         flags: MessageFlags.Ephemeral,
       });
-      return;
     }
-
-    const action = interaction.options.getString("setup-remove");
-
-    // 建立時若有指定自動身分組，先驗證機器人實際能指派該身分組，
-    // 避免設定當下看似成功、卻在每次成員加入時才以 Unknown Role / Missing Permissions 失敗
-    if (action == "建立" && roleId) {
-      const me = interaction.guild.members.me;
-      let invalidReason = null;
-      if (roleId.id === interaction.guild.id) {
-        invalidReason = "不能將 @everyone 設為自動身分組。";
-      } else if (roleId.managed) {
-        invalidReason =
-          "該身分組由整合服務管理（例如機器人或 Nitro Boost 身分組），無法手動指派。";
-      } else if (me.roles.highest.comparePositionTo(roleId) <= 0) {
-        invalidReason = `機器人的最高身分組必須排在 **${roleId.name}** 之上，請到伺服器設定調整身分組順序後再試。`;
-      }
-      if (invalidReason) {
-        const invalid_role_msg = new EmbedBuilder()
-          .setTitle("❌ 無法設定此自動身分組")
-          .setDescription(invalidReason)
-          .setColor("Red");
-        return interaction.reply({
-          embeds: [invalid_role_msg],
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-    }
-
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const data = await welcomeSchema.findOne({ Guild: interaction.guild.id });
 
-    if (!data && interaction.options.getString("setup-remove") == "建立") {
+    if (!data && action === "建立") {
       await welcomeSchema.create({
         Guild: interaction.guild.id,
         Channel: welcomeChannel.id,
@@ -117,30 +88,28 @@ module.exports = {
         .setTitle(`✅ 成功建立 **歡迎訊息**`)
         .setColor(`Green`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [success_create_welcome_msg],
-        flags: MessageFlags.Ephemeral,
       });
-    } else if (interaction.options.getString("setup-remove") == "建立") {
+    } else if (action === "建立") {
       const err_create_welcome_msg = new EmbedBuilder()
         .setTitle(`❌ 請確認是否有設定過推播頻道`)
         .setColor(`Red`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [err_create_welcome_msg],
-        flags: MessageFlags.Ephemeral,
       });
-    } else if (interaction.options.getString("setup-remove") == "移除") {
-      await welcomeSchema.deleteOne({
+    } else if (action === "移除") {
+      await welcomeSchema.deleteMany({
         Guild: interaction.guild.id,
       });
       const rm_welcome_msg = new EmbedBuilder()
         .setTitle(`✅ 成功移除 **歡迎訊息**`)
         .setColor(`Green`);
 
-      interaction.reply({
+      await interaction.editReply({
         embeds: [rm_welcome_msg],
       });
     }
-  },
+  }),
 };

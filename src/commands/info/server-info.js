@@ -13,12 +13,14 @@ const {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName("server-info")
+    .setContexts(0)
     .setNameLocalizations({
       "zh-TW": "伺服器資訊",
     })
     .setDescription("伺服器介紹"),
 
   async execute(interaction) {
+    if (!interaction.guild) return interaction.reply({ content: "請在伺服器內使用此指令。", flags: MessageFlags.Ephemeral });
     const guild_container = new ContainerBuilder().setId(1).setSpoiler(false);
 
     let guild_banner = new MediaGalleryBuilder();
@@ -30,7 +32,7 @@ module.exports = {
     }
 
     const guild_avatar = new ThumbnailBuilder().setURL(
-      interaction.guild.iconURL()
+      interaction.guild.iconURL() ?? interaction.client.user.displayAvatarURL()
     );
 
     const guild_header = new TextDisplayBuilder().setContent(

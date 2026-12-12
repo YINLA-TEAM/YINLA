@@ -8,6 +8,7 @@ const {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName("user-info")
+    .setContexts(0)
     .setNameLocalizations({
       "zh-TW": "個人簡介",
     })
@@ -19,10 +20,11 @@ module.exports = {
     ),
 
   async execute(interaction, client) {
+    if (!interaction.guild) return interaction.reply({ content: "請在伺服器內使用此指令。", flags: MessageFlags.Ephemeral });
     const member = interaction.options.getMember("成員") || interaction.member;
     const embed = new EmbedBuilder()
       .setTitle(
-        `${member.user.globalName} (${member.user.username.replaceAll(
+        `${member.user.globalName ?? member.user.username} (${member.user.username.replaceAll(
           "_",
           "\\_"
         )})`
@@ -30,7 +32,7 @@ module.exports = {
       .setColor("Random")
       .setThumbnail(member.user.displayAvatarURL())
       .setTimestamp(Date.now())
-      .setImage(interaction.user.bannerURL())
+      .setImage(member.user.bannerURL() ?? null)
       .setAuthor({
         url: member.user.displayAvatarURL(),
         iconURL: member.user.displayAvatarURL(),
@@ -66,7 +68,6 @@ module.exports = {
           value: `${member.user.bot ? "`✅`" : "`❎`"}`,
         },
       ]);
-    console.log(member);
     await interaction.reply({
       embeds: [embed],
       flags: MessageFlags.Ephemeral,

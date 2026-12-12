@@ -25,7 +25,7 @@ module.exports = {
       .setTitle(
         "<a:_rabbit:1009019327317553223>歡迎新成員加入<a:_rabbit:1009019327317553223>"
       )
-      .setDescription(data.Msg)
+      .setDescription(data.Msg?.trim().slice(0, 4096).toWellFormed() || "歡迎加入伺服器！")
       .setColor(`Random`)
       .setThumbnail(member.user.displayAvatarURL())
       .addFields(
@@ -56,6 +56,7 @@ module.exports = {
       await welcomeChannel.send({
         content: `<@${member.user.id}>`,
         embeds: [welcomeEmbed],
+        allowedMentions: { users: [member.user.id], parse: [] },
       });
     } catch (err) {
       client.sendErrorLog(err, null, "guildMemberAdd (welcomeChannel.send)");
@@ -65,10 +66,15 @@ module.exports = {
       logger.info("此伺服器未設定自動身分組");
     } else {
       try {
-        await member.roles.add(data.Role);
+        const role = guild.roles.cache.get(data.Role);
+        if (!require("../../utils/setup").assignable(guild, role)) {
+          logger.warn("無法安全指派自動身分組，請檢查設定");
+          return;
+        }
+        await member.roles.add(role);
       } catch (err) {
         if (err.code === RESTJSONErrorCodes.UnknownRole) {
-          logger.warn(`自動身分組 ${data.Role} 已不存在，清除該伺服器的身分組設定`);
+          logger.warn("自動身分組已不存在");
           data.Role = null;
           await data
             .save()

@@ -22,14 +22,14 @@ module.exports = {
       return `${hours}:${minutes}:${~~seconds}`;
     }
 
-    const WaitMessage = await interaction.deferReply({
+    const acknowledgment = await interaction.deferReply({
       withResponse: true,
       flags: MessageFlags.Ephemeral,
     });
 
     const botInfoEmbed = new EmbedBuilder()
       .setAuthor({
-        name: `YINLA`,
+        name: `YINLA v${require("../../../package.json").version}`,
       })
       .setTitle("機器人狀態")
       .setThumbnail(client.user.displayAvatarURL())
@@ -47,7 +47,7 @@ module.exports = {
         },
         {
           name: `機器人延遲`,
-          value: `${WaitMessage.resource.message.createdTimestamp -
+          value: `${(acknowledgment?.resource?.message?.createdTimestamp ?? Date.now()) -
             interaction.createdTimestamp
             } ms`,
           inline: true,
