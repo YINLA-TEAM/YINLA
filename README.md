@@ -72,6 +72,8 @@ npm run preflight
 
 Preflight loads the command registry without connecting. Tests use local fixtures and Git history including release tags. Update [the registry](src/registry.json) when adding or moving commands, components or events. Read [CI and release operations](docs/ci-release.md) before updating a dependency.
 
+See the [contributor guide](CONTRIBUTING.md), [development entry point](AGENTS.md), [architecture](ARCHITECTURE.md) and [changelog](CHANGELOG.md). Use a complete Git history, release tags and jq.
+
 For an approved staging run, copy [.env.example](.env.example) to a private .env and supply a **separate** application, token and test database. Enable Server Members Intent for welcomes. Message Content Intent is unnecessary for a [message context command](https://docs.discord.com/developers/events/gateway#message-content-intent). Set the provider keys needed for testing. Run `npm start` only when global command registration and scheduled jobs for that application are intended.
 
 ```sh
