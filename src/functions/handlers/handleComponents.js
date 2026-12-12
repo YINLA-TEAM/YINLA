@@ -1,39 +1,13 @@
-const { readdirSync } = require("fs");
+const { components } = require("../../registry.json");
 
 module.exports = (client) => {
-  client.handleComponents = async () => {
-    const componentFolder = readdirSync(`./src/components`);
-    for (const folder of componentFolder) {
-      const componentFiles = readdirSync(`./src/components/${folder}`).filter(
-        (file) => file.endsWith(".js")
-      );
-      const { buttons, selectMenus, modals } = client;
-
-      switch (folder) {
-        case "buttons":
-          for (const file of componentFiles) {
-            const button = require(`../../components/${folder}/${file}`);
-            buttons.set(button.data.name, button);
-          }
-          break;
-
-        case "selectMenus":
-          for (const file of componentFiles) {
-            const menu = require(`../../components/${folder}/${file}`);
-            selectMenus.set(menu.data.name, menu);
-          }
-          break;
-
-        case "modals":
-          for (const file of componentFiles) {
-            const modal = require(`../../components/${folder}/${file}`);
-            modals.set(modal.data.name, modal);
-          }
-          break;
-
-        default:
-          break;
-      }
+  for (const file of components) {
+    const component = require(`../../components/${file}`);
+    const collection = client[file.split("/")[0]];
+    const name = component.data.name;
+    if (!name || collection.has(name) || typeof component.execute !== "function") {
+      throw new Error("Invalid or duplicate component");
     }
-  };
+    collection.set(name, component);
+  }
 };

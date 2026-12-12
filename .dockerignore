@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!.npmrc
+!package.json
+!package-lock.json
+!License
+!src/
+!src/**/*.js
+!src/registry.json
+src/data/

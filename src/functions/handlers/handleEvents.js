@@ -1,28 +1,20 @@
-const fs = require("fs");
 const { connection } = require("mongoose");
-const { Signale } = require("signale");
+const { events } = require("../../registry.json");
 
 module.exports = (client) => {
-  client.handleEvents = async () => {
-    const logger = new Signale({
-      scope: "EVENT",
-    });
-    const eventFolders = fs.readdirSync(`./src/events`);
-    for (const folder of eventFolders) {
-      const eventFiles = fs
-        .readdirSync(`./src/events/${folder}`)
-        .filter((file) => file.endsWith(".js"));
-
-      const emitter = folder === "mongo" ? connection : client;
-
-      for (const file of eventFiles) {
-        const event = require(`../../events/${folder}/${file}`);
-        const handler = (...args) => event.execute(...args, client);
-        if (event.once) emitter.once(event.name, handler);
-        else emitter.on(event.name, handler);
+  for (const file of events) {
+    const emitter = file.startsWith("mongo/") ? connection : client;
+    const event = require(`../../events/${file}`);
+    if (!event.name || typeof event.execute !== "function") throw new Error("Invalid event");
+    const handler = async (...args) => {
+      if (client.stopping) return;
+      try {
+        await event.execute(...args, client);
+      } catch (error) {
+        await client.sendErrorLog(error, null, event.name);
       }
-
-      logger.success(`事件類型：${folder} ✅`);
-    }
-  };
+    };
+    if (event.once) emitter.once(event.name, handler);
+    else emitter.on(event.name, handler);
+  }
 };

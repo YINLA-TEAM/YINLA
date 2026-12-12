@@ -1,38 +1,47 @@
 {
   "name": "yinla",
-  "version": "0.22.4",
-  "description": "This is bot.",
+  "version": "0.28.1",
+  "description": "YINLA Discord bot for Taiwan weather, safety alerts and public information",
   "main": "src/index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "bun src/index.js"
+    "start": "node src/index.js",
+    "dev": "node src/index.js",
+    "preflight": "node src/preflight.js",
+    "check:syntax": "node scripts/check-syntax.js",
+    "lint": "eslint src scripts test eslint.config.js",
+    "test": "node --test",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-lines=75 --test-coverage-branches=75 --test-coverage-functions=80 --test-coverage-include='src/**/*.js' --test-coverage-include='scripts/*.js'"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/YINLA-TEAM/YINLA.git"
   },
   "author": "YinCheng",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "bugs": {
     "url": "https://github.com/YINLA-TEAM/YINLA/issues"
   },
   "homepage": "https://github.com/YINLA-TEAM/YINLA#readme",
   "dependencies": {
-    "@iamtraction/google-translate": "^2.0.1",
-    "axios": "^1.17.0",
-    "cheerio": "^1.0.0",
-    "cron": "^4.4.0",
-    "discord.js": "^14.26.4",
-    "dotenv": "^16.4.5",
-    "html-to-md": "^0.8.8",
-    "mongoose": "^9.7.0"
+    "@iamtraction/google-translate": "3.0.0",
+    "axios": "1.22.0",
+    "cron": "4.4.2",
+    "discord.js": "14.28.1",
+    "dotenv": "16.6.1",
+    "html-to-md": "0.8.8",
+    "mongoose": "9.13.2",
+    "parse5": "7.3.0",
+    "signale": "1.4.0",
+    "undici": "8.14.1"
   },
   "devDependencies": {
-    "signale": "^1.4.0"
+    "eslint": "10.16.0",
+    "globals": "17.13.0"
   },
-  "overrides": {
-    "undici": "^6.26.0",
-    "ws": "^8.21.0",
-    "lodash": "^4.18.1"
-  }
+  "private": true,
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0",
+    "npm": ">=11.21.3 <12"
+  },
+  "packageManager": "npm@11.21.3"
 }

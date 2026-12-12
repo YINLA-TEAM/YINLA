@@ -1,44 +1,22 @@
-const { REST } = require("discord.js");
-const { Routes } = require("discord.js");
-const { Signale } = require("signale");
-const fs = require("fs");
+const { REST, Routes } = require("discord.js");
+const { commands } = require("../../registry.json");
 
 module.exports = (client) => {
-  const logger = new Signale({
-    scope: "SLCMD",
-  });
-  client.handleCommands = async () => {
-    const commandFolder = fs.readdirSync("./src/commands");
-    const { commands, commandArray = [] } = client;
-    const interactive_commands = new Signale({
-      scope: "SLCMD",
-      interactive: true,
-    });
-    for (const folder of commandFolder) {
-      const commandFiles = fs
-        .readdirSync(`./src/commands/${folder}`)
-        .filter((file) => file.endsWith(".js"));
-      for (const file of commandFiles) {
-        const command = require(`../../commands/${folder}/${file}`);
-        commands.set(command.data.name, command);
-        commandArray.push(command.data.toJSON());
-        interactive_commands.await(`${command.data.name}`);
+  client.loadCommands = () => {
+    for (const file of commands) {
+      const command = require(`../../commands/${file}`);
+      const body = command.data.toJSON();
+      if (!body.name || client.commands.has(body.name) || typeof command.execute !== "function") {
+        throw new Error("Invalid or duplicate command");
       }
+      client.commands.set(body.name, command);
+      client.commandArray.push(body);
     }
-    interactive_commands.success("所有 SlashCommands 已讀取");
-    const clientId = process.env.botId;
-    const rest = new REST({ version: "10" }).setToken(process.env.token);
-    try {
-      const interactive = new Signale({
-        scope: "SLCMD",
-      });
-      interactive.await("SlashCommands 已開始加載");
-      await rest.put(Routes.applicationCommands(clientId), {
-        body: client.commandArray,
-      });
-      interactive.success("SlashCommands 已完成加載");
-    } catch (error) {
-      logger.error(error);
-    }
+    if (!client.commandArray.length) throw new Error("Empty command registry");
+  };
+
+  client.registerCommands = async (env) => {
+    const rest = new REST({ version: "10", timeout: 10000, retries: 1 }).setToken(env.token);
+    await rest.put(Routes.applicationCommands(env.botId), { body: client.commandArray });
   };
 };

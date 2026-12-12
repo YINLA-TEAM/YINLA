@@ -1,48 +1,38 @@
 require("dotenv").config();
-const {
-  Client,
-  ActivityType,
-  Collection,
-  GatewayIntentBits,
-} = require("discord.js");
-const { connect, mongoose } = require("mongoose");
-const fs = require("fs");
+const { createBot, start, stop } = require("./runtime");
 
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent,
-  ],
-});
-client.commands = new Collection();
-client.buttons = new Collection();
-client.selectMenus = new Collection();
-client.modals = new Collection();
-
-client.commandArray = [];
-
-const functionFolders = fs.readdirSync(`./src/functions`);
-for (const folder of functionFolders) {
-  const functionFolders = fs
-    .readdirSync(`./src/functions/${folder}`)
-    .filter((file) => file.endsWith(".js"));
-  for (const file of functionFolders)
-    require(`./functions/${folder}/${file}`)(client);
+async function main() {
+  const client = createBot();
+  let closing = false;
+  async function shutdown(code) {
+    if (closing) return;
+    closing = true;
+    const limit = setTimeout(() => process.exit(1), 15000);
+    try {
+      await stop(client);
+      process.exitCode = code;
+    } catch {
+      console.error("[YINLA] Shutdown failed");
+      process.exitCode = 1;
+    }
+    limit.unref();
+  }
+  for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => shutdown(0));
+  const timer = setTimeout(() => {
+    console.error("[YINLA] Startup timed out");
+    void shutdown(1);
+  }, 45000);
+  try {
+    await start(client, process.env);
+  } catch {
+    console.error("[YINLA] Startup failed. Check configuration, database and Discord access.");
+    await shutdown(1);
+  } finally {
+    clearTimeout(timer);
+  }
 }
-module.exports = client;
 
-client.handleEvents();
-client.handleCommands();
-client.handleComponents();
-client.login(process.env.token).then(() => {
-  client.user.setActivity(`${process.env.bot_status}`, {
-    type: ActivityType.Watching,
-  });
+main().catch(() => {
+  console.error("[YINLA] Initialization failed");
+  process.exitCode = 1;
 });
-
-mongoose.set("strictQuery", false);
-(async () => {
-  await connect(process.env.databaseToken).catch(console.error);
-})();

@@ -5,8 +5,8 @@ const logger = new Signale({
 });
 
 module.exports = {
-  name: "err",
-  execute(err) {
-    logger.error("連線錯誤", err);
+  name: "error",
+  execute() {
+    logger.error("連線錯誤");
   },
 };
