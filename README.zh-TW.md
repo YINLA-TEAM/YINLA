@@ -72,6 +72,8 @@ npm run preflight
 
 離線預檢只載入指令與事件。測試使用本機測試資料及包含發行標籤的 Git 歷史。新增或移動指令、元件及事件時請同步更新[註冊清單](src/registry.json)。升級套件前請閱讀 [CI 與發版說明](docs/ci-release.md)。
 
+開發請先閱讀[貢獻指南](CONTRIBUTING.md)、[開發入口](AGENTS.md)、[架構](ARCHITECTURE.md)與[更新日誌](CHANGELOG.md)。驗證需要完整 Git 歷史、發行標籤及 jq。
+
 經核准後，將 [.env.example](.env.example) 複製到私密的 .env，填入獨立的測試應用程式、權杖與資料庫。歡迎功能需要 Server Members Intent。[訊息選單指令](https://docs.discord.com/developers/events/gateway#message-content-intent)不需要 Message Content Intent。依測試項目設定外部服務金鑰。執行 `npm start` 會改寫該應用程式的全域指令並啟動排程。
 
 ```sh

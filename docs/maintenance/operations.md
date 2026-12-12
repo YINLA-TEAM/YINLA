@@ -4,7 +4,7 @@ The tentative version is 0.28.1. Validate this change as a unit. The npm lock, p
 
 ## Build and test without bot credentials
 
-Use a complete Git history with tags. Keep credentials out of your build environment. Review all lockfile sources, integrity, lifecycle scripts and alerts before installing updates. The pinned Node 26.15.0 release includes npm 11.21.3. Run the same tests with 24.24.0 before using it as a fallback. Bun and its binary lockfile are retired.
+Use jq and a complete Git history with tags. Keep credentials out of your build environment. Review all lockfile sources, integrity, lifecycle scripts and alerts before installing updates. The pinned Node 26.15.0 release includes npm 11.21.3. Run the same tests with 24.24.0 before using it as a fallback. Bun and its binary lockfile are retired.
 
 ```sh
 npm ci --ignore-scripts --no-audit
@@ -24,7 +24,7 @@ trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 yinla:review
 
 - The release tests read tags 0.27.1 and 0.28.0. Translation tests include a loopback server. Automated tests do not require Discord, a database server or external provider keys. Add regression cases for any changed command, language, permission check or scheduler. Coverage thresholds on loaded source and scripts are 75% lines, 75% branches and 80% functions. Inspect the per-file report for missed critical paths.
 - Build from a Git archive or an ephemeral clean CI checkout. Local source folders may also contain work in progress. The runtime loads [an explicit manifest](../../src/registry.json). Keep this synchronized with tracked modules. Confirm the image contains no environment files, development dependencies, cache or credentials. Refresh Alpine security pins together with the official Node digest. If the mirror retires a pinned package, review and rescan a new revision. Do not drop the scan or integrity checks.
-- See [CI and release operations](../ci-release.md) for required checks, protected environments, release tools and policy. A main push may publish to Docker Hub after verification. Identify any external watcher of the latest tag before merge. Never test production publication with a dummy release.
+- See [CI and release operations](../ci-release.md) for required checks, protected environments, release tools and policy. The default main workflow only verifies and plans. Follow the protected release procedure for registry changes. Identify any external watcher of the latest tag before merge. Never test production publication with a dummy release.
 
 ## Provision a separate staging environment
 
