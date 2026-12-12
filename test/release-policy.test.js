@@ -33,6 +33,7 @@ test("pair by category and order, including repeated entries and CRLF", () => {
 
 test("reject invalid subjects, downgrade attempts, conflicting categories and malformed metadata", () => {
   for (const input of ["", "misc: change data", "fix: fix this.", "chore(API): change", "docs: 說明",
+    "chore: check\n\nBREAKING  CHANGE: Migrate keys", "chore: check\n\nBREAKING_CHANGE: Migrate keys",
     "chore: " + "x".repeat(66), "feat: add command", "fix: fix data", "fix: update\n" + pair("Fix"),
     "fix: update\n\nRelease: none\n" + pair("Fix"), "feat: add\n\nRelease: patch\n" + pair("New"),
     "fix!: migrate\n\n" + pair("Breaking"), "fix!: migrate\n\nRelease: patch\n" + migration,

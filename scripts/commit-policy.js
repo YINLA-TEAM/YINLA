@@ -65,7 +65,7 @@ function parseCommit(input) {
         pending = null;
       }
     } else {
-      check(!block && !/^\s*(?:release\s*[:：=]|revert.reason\s*[:：=]|breaking(?:[ -]change)?\s*[:：=(（]|(?:new|optimization|fix|security)\s*[:(（]|[\w-]+\s*\([^)]*\)\s*[:：])/i.test(line),
+      check(!block && !/^\s*(?:release\s*[:：=]|revert.reason\s*[:：=]|breaking(?:[ _-]+change)?\s*[:：=(（]|(?:new|optimization|fix|security)\s*[:(（]|[\w-]+\s*\([^)]*\)\s*[:：])/i.test(line),
         "Malformed release metadata or unexpected text after metadata");
       continue;
     }
