@@ -14,7 +14,7 @@
 
 [![Discord](https://img.shields.io/discord/1031159028505641011?color=5865F2&label=Discord&logo=discord&logoColor=white&style=flat-square)](https://discord.gg/mnCHdBbh65)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg?style=flat-square)](./License)
-[![Runtime](https://img.shields.io/badge/runtime-Bun%20%7C%20Node.js-111111?style=flat-square)](./package.json)
+[![Runtime](https://img.shields.io/badge/runtime-Node.js%2026%20LTS-111111?style=flat-square)](./package.json)
 
 YINLA brings Taiwan-centric information services into Discord. Use it to look up weather and disaster information, follow CPBL games, check transport and local services, translate text, and configure server notifications. It is designed for both people using the public bot and communities that want to run their own instance.
 
@@ -30,7 +30,7 @@ YINLA brings Taiwan-centric information services into Discord. Use it to look up
 
 ## Use the public bot
 
-1. [Invite YINLA to your Discord server](https://discord.com/oauth2/authorize?client_id=914150570250625044&permissions=1759214307376375&integration_type=0&scope=applications.commands+bot).
+1. [Invite YINLA to your Discord server](https://discord.com/oauth2/authorize?client_id=914150570250625044&permissions=19456&integration_type=0&scope=applications.commands+bot).
 2. Run `/help` in a channel and choose a category to browse the available commands.
 3. For notifications, ask a server administrator to configure the relevant `/setup-*` command.
 
@@ -42,79 +42,44 @@ Discord presents localized command names when Traditional Chinese (Taiwan) is se
 
 | Task | Commands |
 | --- | --- |
-| Get started and Discord utilities | `/help`, `/invite`, `/bot-info`, `/server-info`, `/user-info`, `/getAvatar`, `/report` |
+| Get started and Discord utilities | `/help`, `/invite`, `/bot-info`, `/server-info`, `/user-info`, `getAvatar` (user menu), `/report` |
 | Weather, disasters, and alerts | `/weather_tool`, `/weather_station`, `/weather_alert`, `/earthquake_report`, `/radar`, `/typhoon`, `/uv` |
 | CPBL | `/cpbl_score`, `/cpbl_standing`, `/cpbl_game` |
 | Translation | `/translator` and the message context-menu translators |
 | Transport and local information | `/youbike`, `/mrt-trtc`, `/restroom`, `/cpc_oil` |
 | Server setup | `/setup-weather-alert`, `/setup-eqchannel`, `/setup-cpcchannel`, `/setup-welcome` |
 
-### Weather-alert notifications
+### Notifications and privacy
 
-`/setup-weather-alert` lets each server choose a target text channel and optionally enable concise AI summaries. The bot checks the active CWA alert feed on a schedule and only republishes an alert when its published time, effective time, affected locations, or content changes. The optional summary falls back safely to the original alert when the AI service is unavailable. Read [weather-alert notifications and AI summaries](./docs/weather-alert-push.md) for configuration details.
+Only server administrators can configure subscriptions. The bot needs View Channel, Send Messages and Embed Links at each destination. Grant Manage Roles separately only for automatic welcome roles. Place the bot above the chosen role. Managed roles, @everyone and administrator roles are ineligible.
 
-## Self-hosting
+Weather notifications include the official CWA message even when a server opts in to AI summaries. Only official alert data goes to the configured LiteLLM proxy. Missing or failed summaries leave the original available. Never rely on this bot as the only source of emergency information.
 
-### Requirements
+Translation sends the selected text to an unofficial Google endpoint. Discord replies are private to the requester. Do not submit confidential or unauthorized content. Reports send the submitted title and body to the bot maintainers' configured Discord channel. For security issues use [private disclosure](SECURITY.md). See the [translation decision](docs/translation.md).
 
-- A Discord application with a bot user and its **token** and **Application ID**.
-- The **Server Members Intent** and **Message Content Intent** enabled for that bot in the Discord Developer Portal.
-- A MongoDB database; server-level notification settings are stored there.
-- Bun (recommended) or a current Node.js runtime. Docker is also supported through the included `Dockerfile`.
+## Self-hosting and development
 
-### Configure the environment
+Use Node.js 26.15.0 LTS and npm 11.21.3. Node 24.24.0 is the tested fallback. The npm lock is authoritative. Use a clean, credential-free development environment for dependency review and tests.
 
-Create a local `.env` file in the project root. Never commit it.
-
-```dotenv
-token=your_discord_bot_token
-botId=your_discord_application_id
-bot_status=watching for updates
-databaseToken=your_mongodb_connection_string
-
-# Optional: enables weather-alert AI summaries through LiteLLM Proxy.
-LITELLM_API_KEY=your_litellm_virtual_key
-LITELLM_PROXY_URL=https://your-litellm-proxy.example.com/v1
-LITELLM_MODEL=your_configured_model_alias
-
-# Legacy aliases are supported temporarily during migration.
-# WEATHER_ALERT_AI_BASE_URL=https://your-litellm-proxy.example.com/v1
-# WEATHER_ALERT_AI_MODEL=your_configured_model_alias
-# WEATHER_ALERT_AI_CACHE_VERSION=1
-# WEATHER_ALERT_AI_CACHE_PATH=/persistent/path/weatherAlertSummaries.json
-# log_channel=your_discord_log_channel_id
+```sh
+npm ci --ignore-scripts --no-audit
+npm run check:syntax
+npm run lint
+npm run coverage
+npm audit
+npm run preflight
 ```
 
-The bot starts and authenticates with `token`, registers global slash commands using `botId`, displays `bot_status`, and connects to MongoDB through `databaseToken`. `LITELLM_API_KEY`, `LITELLM_PROXY_URL`, and `LITELLM_MODEL` must all be set to enable summaries; otherwise weather alerts still work and use the original CWA content. The Proxy URL must include its API version path (normally `/v1`), and the model must be an alias configured in LiteLLM.
+Preflight loads the command registry without connecting. Tests use local fixtures and Git history including release tags. Update [the registry](src/registry.json) when adding or moving commands, components or events. Read [CI and release operations](docs/ci-release.md) before updating a dependency.
 
-### Run locally
+For an approved staging run, copy [.env.example](.env.example) to a private .env and supply a **separate** application, token and test database. Enable Server Members Intent for welcomes. Message Content Intent is unnecessary for a [message context command](https://docs.discord.com/developers/events/gateway#message-content-intent). Set the provider keys needed for testing. Run `npm start` only when global command registration and scheduled jobs for that application are intended.
 
-```bash
-bun install
-bun src/index.js
+```sh
+git archive HEAD | docker build --platform linux/amd64 -t yinla:review -
+docker run --rm --network none --cap-drop ALL yinla:review node src/preflight.js
 ```
 
-On startup, YINLA registers its slash commands globally. Discord can take some time to make globally registered commands visible in every server. Keep the process running with a process manager in production.
-
-### Run with Docker
-
-```bash
-docker build -t yinla .
-docker run --env-file .env yinla
-```
-
-For long-running deployments, persist any configured weather-alert cache path and use a managed MongoDB service or a durable MongoDB volume.
-
-## Development notes
-
-- Commands, interactions, events, and components are loaded dynamically from `src/` when the bot starts.
-- The project uses scheduled jobs for notification features; deployment must remain running for scheduled notifications to be delivered.
-- External data providers can be temporarily unavailable or change their responses. Commands report a friendly error when a source cannot be reached.
-- `data/`, `src/data/weatherAlertSummaries.json`, and `.env` may contain runtime data or credentials and should not be committed.
-
-## Contributing
-
-Bug reports and improvement ideas are welcome through [GitHub Issues](https://github.com/YINLA-TEAM/YINLA/issues). Before opening a pull request, keep changes focused, verify the commands you touch, and never include secrets or generated runtime data.
+Use the [deployment, migration and rollback checklist](docs/maintenance/operations.md) before operating an instance. Keep .env, runtime caches and logs private. See also the [research roadmap in Traditional Chinese](docs/maintenance/roadmap.md).
 
 ## License
 
