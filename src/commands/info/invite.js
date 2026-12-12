@@ -31,7 +31,7 @@ module.exports = {
           .setLabel("點擊邀請我")
           .setStyle(ButtonStyle.Link)
           .setURL(
-            "https://discord.com/oauth2/authorize?client_id=914150570250625044&permissions=1759214307376375&integration_type=0&scope=applications.commands+bot"
+            `https://discord.com/oauth2/authorize?client_id=${client.user.id}&permissions=19456&integration_type=0&scope=applications.commands+bot`
           )
       )
       .addComponents(

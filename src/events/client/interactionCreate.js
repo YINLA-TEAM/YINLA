@@ -1,104 +1,44 @@
-const { InteractionType, MessageFlags } = require("discord.js");
+const { MessageFlags } = require("discord.js");
+
+function handlerFor(interaction, client) {
+  if (interaction.isChatInputCommand() || interaction.isContextMenuCommand() || interaction.isAutocomplete()) {
+    return client.commands.get(interaction.commandName);
+  }
+  const handlers = interaction.isButton() ? client.buttons
+    : interaction.isStringSelectMenu() ? client.selectMenus
+      : interaction.isModalSubmit() ? client.modals : null;
+  const id = interaction.customId;
+  if (handlers && id) return handlers.get(id) ?? handlers.get(id.split(":")[0]);
+}
+
+async function replyError(interaction) {
+  if (interaction.isAutocomplete()) {
+    if (!interaction.responded) await interaction.respond([]);
+    return;
+  }
+  const payload = {
+    content: "發生錯誤，請稍後再試或向管理員回報。",
+    flags: MessageFlags.Ephemeral,
+    allowedMentions: { parse: [] },
+  };
+  if (interaction.replied) await interaction.followUp(payload);
+  else if (interaction.deferred) {
+    await interaction.editReply({ content: payload.content, embeds: [], components: [] });
+  } else await interaction.reply(payload);
+}
 
 module.exports = {
   name: "interactionCreate",
   async execute(interaction, client) {
-    const replyError = async () => {
-      if (interaction.isAutocomplete?.()) return;
-      const payload = {
-        content: `發生錯誤，請向管理員回報`,
-        flags: MessageFlags.Ephemeral,
-      };
+    const handler = handlerFor(interaction, client);
+    if (!handler) return; // A command-specific collector may own this component.
+    try {
+      if (interaction.isAutocomplete()) await handler.autocomplete(interaction, client);
+      else await handler.execute(interaction, client);
+    } catch (error) {
       try {
-        if (interaction.replied) {
-          await interaction.followUp(payload);
-        } else if (interaction.deferred) {
-          await interaction.editReply({
-            content: payload.content,
-            embeds: [],
-            components: [],
-          });
-        } else {
-          await interaction.reply(payload);
-        }
-      } catch (err) {
-        client.sendErrorLog(err, interaction);
-      }
-    };
-
-    if (interaction.isChatInputCommand()) {
-      const { commands } = client;
-      const { commandName } = interaction;
-      const command = commands.get(commandName);
-      if (!command) return;
-
-      try {
-        await command.execute(interaction, client);
-      } catch (error) {
-        await client.sendErrorLog(error, interaction);
-        await replyError();
-      }
-    } else if (interaction.isButton()) {
-      const { buttons } = client;
-      const { customId } = interaction;
-      // 先精確比對；找不到再用 ":" 前綴比對（讓動態 customId 帶參數，例如 name:id）
-      const button = buttons.get(customId) || buttons.get(customId.split(":")[0]);
-      if (!button) return;
-
-      try {
-        await button.execute(interaction, client);
-      } catch (error) {
-        await client.sendErrorLog(error, interaction);
-        await replyError();
-      }
-    } else if (interaction.isStringSelectMenu()) {
-      const { selectMenus } = client;
-      const { customId } = interaction;
-      const menu =
-        selectMenus.get(customId) || selectMenus.get(customId.split(":")[0]);
-      if (!menu) return;
-
-      try {
-        await menu.execute(interaction, client);
-      } catch (error) {
-        await client.sendErrorLog(error, interaction);
-        await replyError();
-      }
-    } else if (interaction.type == InteractionType.ModalSubmit) {
-      const { modals } = client;
-      const { customId } = interaction;
-      const modal = modals.get(customId) || modals.get(customId.split(":")[0]);
-      if (!modal) return;
-
-      try {
-        await modal.execute(interaction, client);
-      } catch (error) {
-        await client.sendErrorLog(error, interaction);
-        await replyError();
-      }
-    } else if (interaction.isContextMenuCommand()) {
-      const { commands } = client;
-      const { commandName } = interaction;
-      const contextCommand = commands.get(commandName);
-      if (!contextCommand) return;
-
-      try {
-        await contextCommand.execute(interaction, client);
-      } catch (error) {
-        await client.sendErrorLog(error, interaction);
-        await replyError();
-      }
-    } else if (
-      interaction.type == InteractionType.ApplicationCommandAutocomplete
-    ) {
-      const { commands } = client;
-      const { commandName } = interaction;
-      const command = commands.get(commandName);
-      if (!command) return;
-
-      try {
-        await command.autocomplete(interaction, client);
-      } catch (error) {
+        await replyError(interaction);
+      } finally {
         await client.sendErrorLog(error, interaction);
       }
     }
