@@ -12,15 +12,19 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setThumbnail(
-        "https://www.cpbl.com.tw/theme/common/images/project/logo_new.png"
+        "https://ws.cpc.com.tw/001/Upload/1/sites/pagebackimage/ff201a11-44a7-4d52-970d-b5e747044b4b.png"
       )
-      .setDescription(`可以查詢 中油油價資訊\n(更新時間為每周日中午12點整)`);
+      .setDescription(`查詢台灣中油公布的各類油品價格與實施日期。`);
 
-    if (interaction.values[0] == `oilPrice`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `oilPrice`) {
+      return interaction.reply({
         embeds: [embed1],
         flags: MessageFlags.Ephemeral,
       });
     }
+    return interaction.reply({
+      content: "此選項已失效，請重新使用 `/help`。",
+      flags: MessageFlags.Ephemeral,
+    });
   },
 };

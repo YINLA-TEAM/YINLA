@@ -20,10 +20,9 @@ async function statsApi(path) {
   const res = await cpblFetch(`${STATS_BASE}${path}`, {
     headers: { Referer: STATS_REFERER },
   });
-  if (!res.ok) throw new Error(`stats API HTTP ${res.status}: ${path}`);
   const json = await res.json();
-  if (json && json.success === false) {
-    throw new Error(`stats API 錯誤(${json.message}): ${path}`);
+  if (!json || typeof json !== "object" || json.success === false) {
+    throw new Error("Invalid CPBL data");
   }
   return json.Data ?? json.data ?? json;
 }
@@ -49,7 +48,8 @@ async function fetchSchedule(kindCode, year, month) {
   const data = await statsApi(
     `/games/schedule?kindCode=${kindCode}&year=${year}&month=${month}`
   );
-  return data.Games || [];
+  if (!Array.isArray(data.Games)) throw new Error("Invalid CPBL schedule");
+  return data.Games;
 }
 
 // 取「今天」的比賽：依 kindCode 優先序，回傳第一個當日有賽事的類別。
@@ -114,6 +114,7 @@ function taipeiHour() {
 
 // 取單場詳細（含 InningScore 逐局、LiveLog 逐球、MVP）— 給 game.js 用
 async function fetchGameDetail(gameId) {
+  if (!/^\d{4}-[A-Z]-\d{1,6}$/.test(gameId)) throw new Error("Invalid game ID");
   const data = await statsApi(`/games/${gameId}`);
   return data.Game || null;
 }
@@ -123,7 +124,8 @@ async function fetchStandings(year) {
   const data = await cpblCached(`stats_standings:${year}`, 60000, () =>
     statsApi(`/home?TeamRecordsYear=${year}`)
   );
-  const tr = data.TeamRecords?.A || {};
+  const tr = data.TeamRecords?.A;
+  if (!tr || ![tr.FirstHalf, tr.SecondHalf, tr.FullYear].some(Array.isArray)) throw new Error("Invalid standings");
   return {
     firstHalf: tr.FirstHalf || [],
     secondHalf: tr.SecondHalf || [],
@@ -133,12 +135,14 @@ async function fetchStandings(year) {
 
 // 取球員照片網址（取代被擋的 www.cpbl.com.tw 爬蟲）；失敗或無照片回 null
 async function fetchPlayerImage(acnt) {
-  if (!acnt) return null;
+  if (!acnt || !/^[\w-]{1,64}$/.test(acnt)) return null;
   try {
     const data = await cpblCached(`stats_player_img:${acnt}`, 86400000, () =>
       statsApi(`/players/${acnt}`)
     );
-    return data.Player?.AcntImgPath || null;
+    const image = URL.parse(data.Player?.AcntImgPath);
+    return image?.protocol === "https:" && image.hostname.endsWith(".cpbl.com.tw") &&
+      !image.username && !image.password && !image.port ? image.href : null;
   } catch (error) {
     return null;
   }

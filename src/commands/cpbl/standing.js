@@ -1,8 +1,9 @@
+const { fixed } = require("../../utils/cpblDisplay");
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js");
 const { teamIcon } = require("../../types/cpblType.js");
 const { fetchStandings, taipeiToday } = require("../../types/cpblStats.js");
 
-const fmtPct = (p) => (p ?? 0).toFixed(3).replace(/^0/, ""); // 0.679 → .679
+const fmtPct = (p) => fixed(p, 3).replace(/^0/, ""); // 0.679 → .679
 const fmtGB = (gb) => (gb == null ? "-" : `${gb}`); // 領先者 GB 為 null
 const fmtStreak = (s) => (s > 0 ? `${s}連勝` : s < 0 ? `${-s}連敗` : "-");
 const fmtWLT = (t) =>
@@ -46,8 +47,8 @@ module.exports = {
     let standings;
     try {
       standings = await fetchStandings(year);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      console.warn("[CPBL] Data unavailable");
       await interaction.editReply("# 🚨：無法取得球隊成績，請稍後再試");
       return;
     }

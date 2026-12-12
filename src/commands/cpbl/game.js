@@ -1,3 +1,4 @@
+const { fixed, gameTime, playerLink } = require("../../utils/cpblDisplay");
 const {
   SlashCommandBuilder,
   MessageFlags,
@@ -15,8 +16,6 @@ const {
 } = require("../../types/cpblStats.js");
 const { cpblCached } = require("../../types/cpblFetch.js");
 
-const unix = (s) => Math.floor(new Date(s).getTime() / 1000);
-const playerUrl = (acnt) => `https://stats.cpbl.com.tw/players/${acnt}`;
 const FALLBACK_AVATAR =
   "https://www.cpbl.com.tw/theme/common/images/project/logo_new.png";
 const LOGO_URL =
@@ -35,8 +34,8 @@ const NO_BOX_STATUS = new Set([
 ]);
 
 // ── 數值格式 ────────────────────────────────────────────────────────────
-const fmtAvg = (n) => (n ?? 0).toFixed(3).replace(/^0/, ""); // .268 / 1.000
-const fmt2 = (n) => (n ?? 0).toFixed(2);
+const fmtAvg = (n) => fixed(n, 3).replace(/^0/, ""); // .268 / 1.000
+const fmt2 = (n) => fixed(n, 2);
 const ip = (p) =>
   `${p.InningPitchedCnt ?? 0}${
     p.InningPitchedDiv3Cnt ? "." + p.InningPitchedDiv3Cnt : ""
@@ -92,7 +91,7 @@ const clip = (s, max = 3700) =>
 
 // 勝隊（比分較高）：勝投/救援屬勝隊、敗投屬敗隊（詳細端點的投手物件不含隊伍）
 function pitcherTeams(g) {
-  const awayWon = g.Visiting.Score > g.Home.Score;
+  const awayWon = Number(g.Visiting.Score) > Number(g.Home.Score);
   return {
     winner: awayWon ? g.Visiting.Team.Name : g.Home.Team.Name,
     loser: awayWon ? g.Home.Team.Name : g.Visiting.Team.Name,
@@ -102,7 +101,7 @@ function pitcherTeams(g) {
 // MVP 數據：依 MVP 所屬隊到該隊 Pitchers / Hitters 查逐項數據
 function mvpDetail(G) {
   const mvp = G.MVP;
-  if (!mvp || !mvp.Name) return null;
+  if (!mvp?.Name || !mvp.Team?.Name) return null;
 
   const team = mvp.Team.Code === G.Home.Team.Code ? G.Home : G.Visiting;
   const pitcher = (team.Pitchers || []).find((p) => p.PitcherAcnt === mvp.Acnt);
@@ -133,7 +132,7 @@ function winLoseSaveText(g) {
   const { winner, loser } = pitcherTeams(g);
   const line = (label, p, team) =>
     p && p.Name
-      ? `- **${label}**： ${teamIcon(team)} [${p.Name}](${playerUrl(p.Acnt)})`
+      ? `- **${label}**： ${teamIcon(team)} ${playerLink(p.Name, p.Acnt)}`
       : `- **${label}**： 無`;
   const lines = [line("勝投", g.WinningPitcher, winner), line("敗投", g.LoserPitcher, loser)];
   if (g.Closer && g.Closer.Name) lines.push(line("救援", g.Closer, winner));
@@ -178,11 +177,11 @@ async function generalView(game) {
   );
   const scoreboard = new TextDisplayBuilder().setContent(scoreboardText(game));
   const referee = new TextDisplayBuilder().setContent(
-    (game.Referee || []).map((r) => `- **${r.Job}**： ${r.Name || "無"}`).join("\n")
+    (game.Referee || []).map((r) => `- **${r.Job}**： ${r.Name || "無"}`).join("\n") || "裁判資料未提供"
   );
   const detail = new TextDisplayBuilder().setContent(
     [
-      `- **賽事時間**： <t:${unix(game.PreExeDate)}>`,
+      `- **賽事時間**： ${gameTime(game.PreExeDate)}`,
       ``,
       `-# ${game.Field?.Abbe || ""}棒球場 • ${gameType(game.KindCode)} • 編號 ${game.GameSno}`,
     ].join("\n")
@@ -206,14 +205,18 @@ async function generalView(game) {
   // MVP（僅結束賽事有）
   const md = mvpDetail(game);
   if (md) {
-    const img = await fetchPlayerImage(md.mvp.Acnt);
+    const photo = md.mvp.Acnt && /^[A-Za-z0-9_-]{1,80}$/.test(String(md.mvp.Acnt))
+      ? await fetchPlayerImage(md.mvp.Acnt) : null;
+    const url = typeof photo === "string" ? URL.parse(photo) : null;
+    const img = url?.protocol === "https:" && !url.username && !url.password && !url.port &&
+      (url.hostname === "cpbl.com.tw" || url.hostname.endsWith(".cpbl.com.tw")) ? url.href : null;
     const mvpSection = new SectionBuilder()
       .setThumbnailAccessory(new ThumbnailBuilder().setURL(img || FALLBACK_AVATAR))
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           [
             `## MVP 最有價值球員`,
-            `### ${teamIcon(md.mvp.Team.Name)} [${md.mvp.Name}](${playerUrl(md.mvp.Acnt)})`,
+            `### ${teamIcon(md.mvp.Team.Name)} ${playerLink(md.mvp.Name, md.mvp.Acnt)}`,
           ].join("\n")
         )
       )
@@ -257,7 +260,7 @@ function boxEmbed(g, kind) {
 // ── 視圖：得分時間軸 ──────────────────────────────────────────────────
 function scoringEmbed(g) {
   const e = headerEmbed(g).setTitle(`${matchupTitle(g)}｜得分時間軸`).setColor("Gold");
-  const plays = (g.LiveLog || []).filter((l) => l.IsScoreCnt === "1");
+  const plays = (g.LiveLog || []).filter((l) => String(l.IsScoreCnt) === "1");
   if (!plays.length) return e.setDescription("本場目前無得分紀錄");
   const lines = plays.map((l) => {
     const top = l.VisitingHomeType == 1;
@@ -274,14 +277,14 @@ function scoringEmbed(g) {
 // ── 視圖：逐球文字轉播（依局數）──────────────────────────────────────
 function playByPlayEmbed(g, inning) {
   const log = g.LiveLog || [];
-  const innings = [...new Set(log.map((l) => l.InningSeq))].sort((a, b) => a - b);
+  const innings = [...new Set(log.map((l) => Number(l.InningSeq)).filter(Number.isInteger))].sort((a, b) => a - b);
   const target = inning ?? (innings.length ? innings[innings.length - 1] : 1);
   const e = headerEmbed(g)
     .setTitle(`${matchupTitle(g)}｜第 ${target} 局 逐球轉播`)
     .setColor("Green");
 
   const half = (type) => {
-    const ls = log.filter((l) => l.InningSeq === target && l.VisitingHomeType == type);
+    const ls = log.filter((l) => Number(l.InningSeq) === target && l.VisitingHomeType == type);
     if (!ls.length) return "";
     const team = type == 1 ? g.Visiting.Team.Name : g.Home.Team.Name;
     const body = ls
@@ -360,7 +363,7 @@ module.exports = {
           { name: "完整打擊成績表", value: "batting" },
           { name: "完整投手成績表", value: "pitching" },
           { name: "得分時間軸", value: "scoring" },
-          { name: "逐球文字轉播（需指定局數）", value: "playbyplay" }
+          { name: "逐球文字轉播（可指定局數）", value: "playbyplay" }
         )
     )
     .addIntegerOption((option) =>
@@ -399,9 +402,10 @@ module.exports = {
     let game;
     try {
       game = await cpblCached(`stats_game:${gameId}`, 15000, () => fetchGameDetail(gameId));
-    } catch (error) {
-      console.error(error);
-      game = null;
+    } catch {
+      console.warn("[CPBL] Data unavailable");
+      await interaction.editReply("# 🚨：擷取賽事資料發生錯誤，請稍後再試");
+      return;
     }
 
     if (!game || NO_BOX_STATUS.has(game.GameStatus)) {
@@ -415,6 +419,7 @@ module.exports = {
       const container = await generalView(game);
       await interaction.editReply({
         components: [container],
+        allowedMentions: { parse: [] },
         flags: MessageFlags.IsComponentsV2,
       });
       return;

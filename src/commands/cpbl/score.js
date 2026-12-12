@@ -1,3 +1,4 @@
+const { gameTime, playerLink } = require("../../utils/cpblDisplay");
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js");
 const { teamIcon, gameType } = require("../../types/cpblType.js");
 const {
@@ -14,8 +15,6 @@ const gameNoLabel = (g) =>
     ? `GAME ${g.GameSno}`
     : String(g.GameSno).padStart(3, "0");
 
-const unix = (s) => Math.floor(new Date(s).getTime() / 1000);
-const playerUrl = (acnt) => `https://stats.cpbl.com.tw/players/${acnt}`;
 
 // 賽程端點每場自帶的 AccumulationScore 是「該場排定當時」的累積戰績快照，對尚未開打
 // （含延賽改期）的賽事多半過時或為 0-0-0。改以戰績端點建當季即時對照（代碼+隊名雙鍵），
@@ -50,7 +49,7 @@ const pitcherField = (label, pitcher, teamName) =>
   pitcher && pitcher.Name
     ? {
         name: label,
-        value: `${teamIcon(teamName)} [${pitcher.Name}](${playerUrl(pitcher.Acnt)})`,
+        value: `${teamIcon(teamName)} ${playerLink(pitcher.Name, pitcher.Acnt)}`,
         inline: true,
       }
     : { name: label, value: "無", inline: true };
@@ -112,7 +111,7 @@ const livePlayerField = (label, p) =>
   p && p.name
     ? {
         name: label,
-        value: `${teamIcon(p.team)} [${p.no ? p.no + " " : ""}${p.name}](${playerUrl(p.acnt)})`,
+        value: `${teamIcon(p.team)} ${playerLink((p.no ? p.no + " " : "") + p.name, p.acnt)}`,
         inline: true,
       }
     : { name: label, value: "—", inline: true };
@@ -132,9 +131,7 @@ function buildEmbed(g, records, live) {
       return embed
         .setTitle(`[${gameNoLabel(g)}] ${teamIcon(awayName)} vs. ${teamIcon(homeName)}`)
         .setDescription(
-          `# 比賽尚未開始\n> 預定於 **<t:${unix(g.PreExeDate)}>**__(<t:${unix(
-            g.PreExeDate
-          )}:R>)__ 開始`
+          `# 比賽尚未開始\n> 預定於 **${gameTime(g.PreExeDate)}**__(${gameTime(g.PreExeDate, ":R")})__ 開始`
         )
         .setColor("Blue")
         .addFields(
@@ -159,7 +156,7 @@ function buildEmbed(g, records, live) {
 
     case "FINISHED": {
       // 勝隊（比分較高）：勝投/中繼屬勝隊、敗投屬敗隊
-      const awayWon = away.Score > home.Score;
+      const awayWon = Number(away.Score) > Number(home.Score);
       const winnerTeam = awayWon ? awayName : homeName;
       const loserTeam = awayWon ? homeName : awayName;
       return embed
@@ -227,8 +224,8 @@ module.exports = {
     let today;
     try {
       today = await fetchTodayGames();
-    } catch (error) {
-      console.error(error);
+    } catch {
+      console.warn("[CPBL] Data unavailable");
       await interaction.editReply("# 🚨：擷取賽事資料發生錯誤，請稍後再試");
       return;
     }
@@ -244,8 +241,8 @@ module.exports = {
     let records = new Map();
     try {
       records = buildRecordLookup(await fetchStandings(taipeiToday().year));
-    } catch (error) {
-      console.error(error);
+    } catch {
+      console.warn("[CPBL] Data unavailable");
     }
 
     const games = today.games.slice(0, 10);
@@ -262,13 +259,27 @@ module.exports = {
           );
           const live = extractLive(detail, g.Visiting.Team.Name, g.Home.Team.Name);
           if (live) liveMap.set(g.GameId, live);
-        } catch (error) {
-          console.error(error);
+        } catch {
+          console.warn("[CPBL] Live game detail unavailable");
         }
       })
     );
 
     const embeds = games.map((g) => buildEmbed(g, records, liveMap.get(g.GameId)));
-    await interaction.editReply({ embeds });
+    // Discord enforces its 6,000-character limit across all embeds in a message.
+    const batches = [[]];
+    let size = 0;
+    for (const embed of embeds) {
+      if (size + embed.length > 6000) {
+        batches.push([]);
+        size = 0;
+      }
+      batches.at(-1).push(embed);
+      size += embed.length;
+    }
+    await interaction.editReply({ embeds: batches[0] });
+    for (const batch of batches.slice(1)) {
+      await interaction.followUp({ embeds: batch, flags: MessageFlags.Ephemeral });
+    }
   },
 };

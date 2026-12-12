@@ -30,7 +30,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `</help:${interaction.commandId}> 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const button1 = new ButtonBuilder()
@@ -67,7 +67,7 @@ module.exports = {
           value: `3`,
         }),
         new StringSelectMenuOptionBuilder({
-          emoji: `<a:Baseballemoji:1293226431916281987>`,
+          emoji: `⚾`,
           label: `棒球相關指令`,
           description: "目前提供中華職棒的相關數據",
           value: `4`,

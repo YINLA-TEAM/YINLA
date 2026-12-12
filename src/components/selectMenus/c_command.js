@@ -11,14 +11,14 @@ module.exports = {
         name: `YINLA`,
         iconURL: client.user.displayAvatarURL(),
       })
-      .setDescription(`以下指令可以點擊使用`)
+      .setDescription(`請輸入以下指令`)
       .addFields([
         {
-          name: `</server-info:1033064221283450966>`,
+          name: `\`/server-info\``,
           value: `> 查詢伺服器資訊`,
         },
         {
-          name: `</user-info:1033064221283450967>`,
+          name: `\`/user-info\``,
           value: `> 查詢個人簡介`,
         },
       ]);
@@ -29,10 +29,10 @@ module.exports = {
         name: `YINLA`,
         iconURL: client.user.displayAvatarURL(),
       })
-      .setDescription(`以下指令可以點擊使用`)
+      .setDescription(`請輸入以下指令`)
       .addFields([
         {
-          name: `</bot-info:1033064221283450962>`,
+          name: `\`/bot-info\``,
           value: `> 查詢機器人狀態`,
         },
       ]);
@@ -52,32 +52,36 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `使用 \`/回報問題\` 開啟回報表單，填寫後即可將問題回報給開發者`
+        `使用 \`/回報問題\` 開啟表單，送交機器人維護者。請勿填寫私人訊息、密碼或金鑰。`
       );
 
-    if (interaction.values[0] == "search") {
-      await interaction.reply({
+    if (interaction.values?.[0] === "search") {
+      return interaction.reply({
         embeds: [embed1],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == "bot") {
-      await interaction.reply({
+    if (interaction.values?.[0] === "bot") {
+      return interaction.reply({
         embeds: [embed2],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == "invite") {
-      await interaction.reply({
+    if (interaction.values?.[0] === "invite") {
+      return interaction.reply({
         embeds: [embed3],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == "report") {
-      await interaction.reply({
+    if (interaction.values?.[0] === "report") {
+      return interaction.reply({
         embeds: [embed4],
         flags: MessageFlags.Ephemeral,
       });
     }
+    return interaction.reply({
+      content: "此選項已失效，請重新使用 `/help`。",
+      flags: MessageFlags.Ephemeral,
+    });
   },
 };

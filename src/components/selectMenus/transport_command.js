@@ -23,17 +23,21 @@ module.exports = {
       })
       .setDescription(`使用 \`/臺北捷運營運狀況\` 即可查詢臺北捷運的即時營運狀況`);
 
-    if (interaction.values[0] == `youbike`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `youbike`) {
+      return interaction.reply({
         embeds: [embed1],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `mrt`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `mrt`) {
+      return interaction.reply({
         embeds: [embed2],
         flags: MessageFlags.Ephemeral,
       });
     }
+    return interaction.reply({
+      content: "此選項已失效，請重新使用 `/help`。",
+      flags: MessageFlags.Ephemeral,
+    });
   },
 };

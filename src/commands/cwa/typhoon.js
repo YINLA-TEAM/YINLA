@@ -28,7 +28,7 @@ module.exports = {
 
     const typhoon_Embed = [
       new EmbedBuilder()
-        .setURL("https://www.exmple.com")
+        .setURL(typhoon_URL)
         .setAuthor({
           name: "颱風資訊",
           iconURL: "https://i.imgur.com/89MW4iJ.png",
@@ -37,7 +37,7 @@ module.exports = {
         .setColor("Random")
         .setImage(typhoon_WARN + `?T=${Date.now()}`),
       new EmbedBuilder()
-        .setURL("https://www.exmple.com")
+        .setURL(typhoon_URL)
         .setImage(typhoon_WindReal + `?T=${Date.now()}`),
       new EmbedBuilder()
         .setURL("https://www.cwa.gov.tw")
