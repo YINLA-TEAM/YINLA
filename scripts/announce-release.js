@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-const fs = require("node:fs/promises");
+const { validateVersion, url: project } = require("./generate-release-notes");
 
 const ANNOUNCEMENT_MARKER = "<!-- yinla-discord-announced -->";
-const MAX_EMBED_DESCRIPTION = 3900;
+const PENDING_MARKER = "<!-- yinla-discord-pending -->";
 const MAX_ATTEMPTS = 3;
 const MAX_RETRY_DELAY_MS = 30_000;
 
@@ -17,7 +17,7 @@ async function request(fetchFn, url, options) {
 
 function validateWebhookUrl(value) {
   const url = URL.parse(value);
-  if (!url || url.protocol !== "https:" || url.username || url.password || url.port ||
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash ||
       !/^(?:(?:ptb|canary)\.)?discord(?:app)?\.com$/.test(url.hostname) ||
       !/^\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(url.pathname)) {
     throw new Error("請設定有效的 Discord Webhook HTTPS URL");
@@ -33,23 +33,19 @@ function removeAnnouncementMarker(body = "") {
   return body.replaceAll(ANNOUNCEMENT_MARKER, "").trim();
 }
 
-function truncate(value, maxLength) {
-  if (value.length <= maxLength) return value;
-  return `${value.slice(0, maxLength - 1)}…`;
-}
-
 function buildDescription(release) {
-  const body = removeAnnouncementMarker(release.body ?? "") || "本次更新已發布。";
-  const link = `\n\n[閱讀完整 Release](${release.html_url})`;
-  if (body.length + link.length <= MAX_EMBED_DESCRIPTION) return `${body}${link}`;
-  return `${truncate(body, MAX_EMBED_DESCRIPTION - link.length)}${link}`;
+  const version = validateVersion(release.tag_name);
+  const url = project + "/releases/tag/" + version;
+  if (url !== release.html_url) throw new Error("Unexpected release URL");
+  const warning = release.body?.includes("### 不相容變更") ? "包含不相容變更，升級前請先閱讀遷移說明。" : "";
+  return "YINLA v" + version + " 已發布。" + warning + "\n\n[閱讀完整 Release](" + url + ")";
 }
 
 function buildAnnouncementPayload(release) {
-  const name = release.name?.trim() || `YINLA v${release.tag_name}`;
+  const name = `YINLA v${release.tag_name}`;
   const embed = {
     author: { name: "YINLA 更新通知" },
-    title: truncate(name, 256),
+    title: name,
     url: release.html_url,
     description: buildDescription(release),
     color: 0x5865f2,
@@ -100,13 +96,11 @@ async function sendDiscordWebhook(payload, {
     } catch {
       // Discord 可能回傳沒有 JSON body 的暫時性錯誤。
     }
-    const retryable = response.status === 429 || response.status >= 500;
+    const retryable = response.status === 429;
     if (!retryable || attempt === MAX_ATTEMPTS) {
       throw new Error(`Discord Webhook 發送失敗（HTTP ${response.status}）`);
     }
-    const delay = response.status === 429
-      ? getRetryDelay(response, errorPayload)
-      : 1000 * 2 ** (attempt - 1);
+    const delay = getRetryDelay(response, errorPayload);
     if (delay > MAX_RETRY_DELAY_MS) {
       throw new Error("Discord Webhook 限流時間過長，請稍後重試");
     }
@@ -114,7 +108,7 @@ async function sendDiscordWebhook(payload, {
   }
 }
 
-async function markAnnouncementSent(release, {
+async function mark(release, marker, {
   repository,
   token,
   fetchFn = fetch,
@@ -127,8 +121,11 @@ async function markAnnouncementSent(release, {
   if (!isEligibleRelease(current) || current.id !== release.id || current.tag_name !== release.tag_name) {
     throw new Error("Release 已變更，請手動確認公告狀態");
   }
-  const body = removeAnnouncementMarker(current.body ?? "");
-  const updatedBody = `${body}${body ? "\n\n" : ""}${ANNOUNCEMENT_MARKER}`;
+  if (current.body !== release.body || current.html_url !== release.html_url) {
+    throw new Error("Release changed. Reconcile announcement before retry");
+  }
+  const body = removeAnnouncementMarker(current.body ?? "").replaceAll(PENDING_MARKER, "").trim();
+  const updatedBody = body + (body ? "\n\n" : "") + marker;
   const response = await request(
     fetchFn,
     `https://api.github.com/repos/${repository}/releases/${release.id}`,
@@ -146,6 +143,9 @@ async function markAnnouncementSent(release, {
   if (!response.ok) {
     throw new Error(`無法寫入 Discord 發送標記（GitHub HTTP ${response.status}）`);
   }
+  const updated = await response.json();
+  if (updated.id !== release.id || updated.body !== updatedBody) throw new Error("Unconfirmed delivery marker");
+  return updated;
 }
 
 async function getCurrentRelease(releaseId, {
@@ -187,34 +187,13 @@ async function announceRelease(release, options) {
     return { skipped: "already-announced" };
   }
 
-  await sendDiscordWebhook(buildAnnouncementPayload(release), options);
-  await markAnnouncementSent(release, options);
+  if ((release.body ?? "").includes(PENDING_MARKER)) throw new Error("Delivery uncertain. Reconcile Discord before retry");
+  const payload = buildAnnouncementPayload(release);
+  validateWebhookUrl(options.webhookUrl);
+  const pending = await mark(release, PENDING_MARKER, options);
+  await sendDiscordWebhook(payload, options);
+  await mark(pending, ANNOUNCEMENT_MARKER, options);
   return { announced: true };
-}
-
-async function main() {
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  if (!eventPath) throw new Error("未設定 GITHUB_EVENT_PATH");
-  const event = JSON.parse(await fs.readFile(eventPath, "utf8"));
-  const options = {
-    webhookUrl: process.env.DISCORD_RELEASE_WEBHOOK_URL,
-    repository: process.env.GITHUB_REPOSITORY,
-    token: process.env.GITHUB_TOKEN,
-  };
-  const release = await getCurrentRelease(event.release?.id, options);
-  if (release.id !== event.release.id || release.tag_name !== event.release.tag_name ||
-      release.html_url !== event.release.html_url) {
-    throw new Error("Release 已變更，請重新確認");
-  }
-  const result = await announceRelease(release, options);
-  process.stdout.write(`${result.announced ? "Discord Release 公告已發送" : `略過公告：${result.skipped}`}\n`);
-}
-
-if (require.main === module) {
-  main().catch((error) => {
-    process.stderr.write(`Release 公告失敗：${error.message}\n`);
-    process.exitCode = 1;
-  });
 }
 
 module.exports = {
@@ -224,7 +203,7 @@ module.exports = {
   buildDescription,
   getCurrentRelease,
   isEligibleRelease,
-  markAnnouncementSent,
+  PENDING_MARKER,
   removeAnnouncementMarker,
   sendDiscordWebhook,
   validateWebhookUrl,

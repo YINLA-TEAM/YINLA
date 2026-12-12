@@ -1,0 +1,139 @@
+{
+  "base": "6675e9067c664b6a826d3c1abbfe6a834914e55d",
+  "activation": "2e652e2e4a009bef3f4e708188510250fbc859c3",
+  "commits": [
+    {
+      "sha": "fc29e883c6fb246ecf96b6f351908f03da25a440",
+      "identity": "3db2efb3a8295ef89bf8dd6c0113eead01eea7b8d1cc834d6472c7629f3fddce",
+      "impact": "none",
+      "rationale": "Bilingual README and media only. Bun is now documented on main.",
+      "entries": []
+    },
+    {
+      "sha": "a619f2ae8e788a54fd616be6576de7e90fe22573",
+      "identity": "9328e8e5bdb55da10e57c5d0cea39fc1e02bc7f17a7e9e5f3cc1c2976eef857f",
+      "impact": "none",
+      "rationale": "Remove one missing-channel warning. Delivery still skips that channel.",
+      "entries": []
+    },
+    {
+      "sha": "92464d799324508e72891a0bd0af30854de3604d",
+      "identity": "0a2a9d42c902b1fb92cc6fb211690c16ceef70a0ef43adad798ec31fa91a5f29",
+      "impact": "patch",
+      "rationale": "Resolve deferred replies and simplify the alert path. No stored data conversion.",
+      "entries": [
+        {
+          "category": "Fix",
+          "zh-Hant": "指令失敗時會更新原本延後的回覆，避免一直顯示等待中",
+          "en-US": "Resolve the original deferred reply when a command fails"
+        }
+      ]
+    },
+    {
+      "sha": "a4c4292bed82a03cf443311de6f1cce8c8b2a71c",
+      "identity": "f598afb25eb5bba4335f2a19ddb07663868f8bd4a5332d1f024350bc453ea388",
+      "impact": "none",
+      "rationale": "The feature adds release tooling, workflows and tests only. No bot feature.",
+      "entries": []
+    },
+    {
+      "sha": "d6f6089b619c67c9e1bd2d122183701a94d492de",
+      "identity": "43974c11d02cf928c85b435319ad83e891d360c8614efdf6eea36172f3970a7a",
+      "impact": "breaking",
+      "rationale": "Replace EXPTECH_API_KEY and provider defaults with LITELLM_API_KEY, LITELLM_MODEL and LITELLM_PROXY_URL. Review processing terms.",
+      "entries": [
+        {
+          "category": "Breaking",
+          "zh-Hant": "要繼續使用天氣警特報摘要，請改設 LiteLLM 金鑰、模型與代理服務網址",
+          "en-US": "Configure a LiteLLM key, model and proxy URL to keep weather alert summaries enabled"
+        }
+      ]
+    },
+    {
+      "sha": "398c62febec4342e511ff79c11ac614cd114f083",
+      "identity": "89dc6f8888a9ac50412667126572e3fb328a74e978217ac4bf10525d7bd4f98a",
+      "impact": "breaking",
+      "rationale": "Retire Bun, the binary lock and Node 20. Use the pinned npm lock and grant UID 1000 the data volume. Verify Server Members Intent and global registration.",
+      "entries": [
+        {
+          "category": "Breaking",
+          "zh-Hant": "自行部署請從 Bun 或 Node 20 遷移至支援的 Node 與 npm 版本，並確認容器可寫入資料目錄",
+          "en-US": "Move from Bun or Node 20 to supported Node and npm versions and give the container write access to its data directory"
+        }
+      ]
+    },
+    {
+      "sha": "3ea410ac2a48890d34c8d619f2b9cc412a812da8",
+      "identity": "d69033dde5d3ba34ced0217f4c0bc799a5c699945d94ea45642b97fc8b2c6e45",
+      "impact": "patch",
+      "rationale": "Review third-party processing and routing before enabling translation.",
+      "entries": [
+        {
+          "category": "Fix",
+          "zh-Hant": "五個翻譯指令遇到逾時、流量限制或無效回應時，會私下提示原因",
+          "en-US": "Show private errors for timeouts, rate limits and invalid responses in all five translation commands"
+        }
+      ]
+    },
+    {
+      "sha": "f2c32454e38166ebd297271b551d2127e7588d8e",
+      "identity": "225820a814565aeb1c947f7fe2757bc71123b52c4c4fb4acffe3fc48ed3c7fb4",
+      "impact": "patch",
+      "rationale": "Review administrator access, welcome role hierarchy, optional Manage Roles, log destinations and duplicate guild settings before removal. Removal clears all matches.",
+      "entries": [
+        {
+          "category": "Security",
+          "zh-Hant": "限制推播設定的管理權限、歡迎身分組與邀請權限，減少日誌中的私人資料",
+          "en-US": "Restrict notification settings, welcome roles and invite permissions and reduce private data in logs"
+        }
+      ]
+    },
+    {
+      "sha": "b3961fd9dec770b0dda5a3490c69d2a564060bf4",
+      "identity": "1e6c320200f57339d0d18de32979d7f7a42edfe771970e87c2ff06c931caf5bc",
+      "impact": "patch",
+      "rationale": "Verify official content and per-alert checkpoints in staging. Do not run overlapping schedulers.",
+      "entries": [
+        {
+          "category": "Fix",
+          "zh-Hant": "保留氣象署天氣警特報原文，逐則記錄已送達的警報",
+          "en-US": "Preserve official weather alert text and checkpoint each alert after delivery"
+        }
+      ]
+    },
+    {
+      "sha": "f1bf18114953267a9fd436bfb03d4a4e1f433049",
+      "identity": "2a5fde049f54bfcb535b71377db81240f731e40b8e3502aeec5fec785d0d4a61",
+      "impact": "patch",
+      "rationale": "Check menus and Taipei schedules with approved data access.",
+      "entries": [
+        {
+          "category": "Fix",
+          "zh-Hant": "修正說明選單與公廁資料更新排程，並限制公共資料查詢的等待時間",
+          "en-US": "Fix help menus and restroom refresh scheduling and bound waits for public data"
+        }
+      ]
+    },
+    {
+      "sha": "de5c44a587d5a19c6b906b7bca59809a4a9b5838",
+      "identity": "fdc5420ac09625f4428dca71835445e040d454310bc322fa0e220cfb381fa325",
+      "impact": "none",
+      "rationale": "CI, Dependabot and publication plumbing only. Block latest before integration.",
+      "entries": []
+    },
+    {
+      "sha": "e2d93de84e9cb26fd1c490847d1ce77d81e3d5f9",
+      "identity": "d07472b04b8188ba3124abaeeb1d1c2c2eb804ece98e15c55c155b5e34d37b26",
+      "impact": "none",
+      "rationale": "Maintenance, operations, disclosure and migration documentation only.",
+      "entries": []
+    },
+    {
+      "sha": "2e652e2e4a009bef3f4e708188510250fbc859c3",
+      "identity": "e9d90c0f39c1112c7ed33fe51b64c9f33447f9a044e8c3897c7952fb52133d9c",
+      "impact": "none",
+      "rationale": "Assert the sanitized webhook error in a test only.",
+      "entries": []
+    }
+  ]
+}
