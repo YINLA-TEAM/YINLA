@@ -124,12 +124,17 @@ async function reviewed(api, plan) {
     pr.head.ref === branchPrefix + plan.source && pr.title === releaseTitle(plan.version, plan.previous));
   check(pulls.length === 1, "Missing unique merged Release PR");
   const pr = pulls[0];
+  check(pr.body.replaceAll("\r\n", "\n") === proposal(plan).body, "Release PR description changed");
   const reviews = await api.list("pulls/" + pr.number + "/reviews");
   const states = new Map();
   for (const review of reviews) {
     if (review.commit_id === pr.head.sha && review.user.type === "User" &&
       ["OWNER", "MEMBER", "COLLABORATOR"].includes(review.author_association) &&
-      ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) states.set(review.user.login, review.state);
+      ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) {
+      // Never let a later or undated approval retroactively authorize a merge.
+      if (review.state === "APPROVED" && !(Date.parse(review.submitted_at) <= Date.parse(pr.merged_at))) continue;
+      states.set(review.user.login, review.state);
+    }
   }
   const verdicts = [...states.values()];
   check(verdicts.includes("APPROVED") && !verdicts.includes("CHANGES_REQUESTED"), "Missing current human approval");

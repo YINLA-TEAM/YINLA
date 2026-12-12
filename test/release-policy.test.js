@@ -275,24 +275,29 @@ test("publish only the sealed, approved main intent, then promote and announce e
     GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "workflow_dispatch", DOCKERHUB_USERNAME: "fixture" };
   const catalog = { releases: [published(version), release], tags: [{ name: version, commit: { sha: base } }], latest: version };
   let approval = "APPROVED";
+  let submitted = "2026-11-30T12:00:00Z";
+  let body = proposal(plan).body;
+  let expired = false;
+  // A rebase can change the commit ID while retaining the reviewed tree and parent.
+  const reviewedId = git("commit-tree", "HEAD^{tree}", "-p", source, "-m", "Reviewed fixture").trim();
   let count = 0;
   const api = {
     fresh: async target => assert.equal(target, id),
     list: async route => {
       if (route.endsWith("/reviews")) return [{ user: { type: "User", login: "reviewer" },
-        author_association: "MEMBER", commit_id: id, state: approval }];
-      if (route.endsWith("/pulls")) return [{ user: release.author, ...proposal(plan), base: { ref: "main" },
+        author_association: "MEMBER", commit_id: reviewedId, submitted_at: submitted, state: approval }];
+      if (route.endsWith("/pulls")) return [{ user: release.author, ...proposal(plan), body, base: { ref: "main" },
         merged_at: "2026-12-01", merge_commit_sha: id, number: 2,
-        head: { repo: { full_name: repo }, ref: "release/yinla-" + source, sha: id } }];
+        head: { repo: { full_name: repo }, ref: "release/yinla-" + source, sha: reviewedId } }];
       return catalog[route];
     },
     request: async (route, method) => {
       if (route === "releases/latest") return { tag_name: catalog.latest };
       if (route.startsWith("collaborators/")) return { permission: "write" };
-      if (route === "git/commits/" + id) return { tree: { sha: git("rev-parse", "HEAD^{tree}").trim() }, parents: [{ sha: source }] };
+      if (route === "git/commits/" + reviewedId) return { tree: { sha: git("rev-parse", "HEAD^{tree}").trim() }, parents: [{ sha: source }] };
       if (route === "actions/runs/12") return { event: "push", path: ".github/workflows/main.yml",
         head_branch: "main", head_sha: id, conclusion: "success", run_attempt: 2 };
-      if (route.includes("/artifacts?")) return { total_count: 1, artifacts: [{ name: sealed, expired: false }] };
+      if (route.includes("/artifacts?")) return { total_count: 1, artifacts: [{ name: sealed, expired }] };
       if (route.startsWith("git/ref/")) return null;
       if (route.startsWith("commits/")) return { sha: id };
       assert.equal(route, "releases/42");
@@ -313,6 +318,19 @@ test("publish only the sealed, approved main intent, then promote and announce e
   const call = command => publish(command, env, api, connect, async () => "announced");
   assert.throws(() => reconcile({ ...release, body: release.body + "changed" }, catalog, id, "fixture"));
   await assert.rejects(verifySeal(api, id, { ...receipt, previous: receipt.config }), /sealed/);
+  expired = true;
+  await assert.rejects(call("publish"), /expired/);
+  expired = false;
+  for (const time of [undefined, "bad", "2026-12-02T00:00:00Z"]) {
+    submitted = time;
+    await assert.rejects(reviewed(api, plan), /approval/);
+  }
+  submitted = "2026-11-30T12:00:00Z";
+  body = proposal(plan).body + " altered";
+  await assert.rejects(reviewed(api, plan), /Release PR/);
+  body = proposal(plan).body.replaceAll("\n", "\r\n");
+  approval = "DISMISSED";
+  await assert.rejects(reviewed(api, plan), /approval/);
   approval = "CHANGES_REQUESTED";
   await assert.rejects(reviewed(api, plan), /approval/);
   approval = "APPROVED";
