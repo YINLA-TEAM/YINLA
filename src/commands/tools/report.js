@@ -12,12 +12,12 @@ module.exports = {
     .setNameLocalizations({
       "zh-TW": "回報問題",
     })
-    .setDescription("透過表單回報問題給伺服器管理員"),
+    .setDescription("回報問題給機器人維護者。請勿填寫個資、密碼或金鑰。"),
 
   async execute(interaction) {
     const modal = new ModalBuilder()
       .setCustomId("report")
-      .setTitle("📋 問題回報表單");
+      .setTitle("📋 回報問題給機器人維護者");
 
     const titleInput = new TextInputBuilder()
       .setCustomId("report-title")
@@ -30,7 +30,7 @@ module.exports = {
     const contentInput = new TextInputBuilder()
       .setCustomId("report-content")
       .setLabel("問題內容")
-      .setPlaceholder("請詳細描述問題的發生狀況、重現步驟等")
+      .setPlaceholder("請描述重現步驟，勿填入私人訊息、個資、密碼或金鑰。")
       .setStyle(TextInputStyle.Paragraph)
       .setMaxLength(1000)
       .setRequired(true);

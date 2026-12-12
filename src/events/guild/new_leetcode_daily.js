@@ -1,4 +1,5 @@
-const cron = require("cron");
+const { request } = require("../../utils/http");
+const { scheduleNotification } = require("../../services/notificationJob");
 const {
   ThumbnailBuilder,
   TextDisplayBuilder,
@@ -12,50 +13,46 @@ const {
   Colors,
 } = require("discord.js");
 const html2md = require("html-to-md");
-const { Signale } = require("signale");
 
-const fetchLeetCodeDaily = async () => {
-  try {
-    const response = await fetch(
-      "https://alfa-leetcode-api.onrender.com/daily",
-      { method: "GET" }
-    );
-    const data = await response.json();
-    if (data) return data;
-    else return;
-  } catch (error) {
-    console.error("[LeetCode Daily] 發生錯誤", error);
-    return null;
+async function fetchLeetCodeDaily(signal) {
+  const response = await request("https://alfa-leetcode-api.onrender.com/daily", { signal });
+  const data = response.json();
+  if (!/^https:\/\/leetcode\.com\/problems\/[a-z0-9-]+\/?$/.test(data?.questionLink) ||
+      typeof data.question !== "string" || !data.question.trim() || data.question.length > 65536 ||
+      typeof data.questionTitle !== "string" || data.questionTitle.length > 256 ||
+      !/^\d+$/.test(data.questionFrontendId) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+    throw new Error("Invalid LeetCode response");
   }
-};
+  data.questionLink = data.questionLink.replace(/\/?$/, "/");
+  return data;
+}
 
 const difficulty_color = (difficulty) => {
   if (difficulty === "Easy") return Colors.Green;
   else if (difficulty === "Medium") return Colors.Yellow;
   else if (difficulty === "Hard") return Colors.Red;
-  else return Colors.Random;
+  else return Colors.Default;
 };
 
 module.exports = {
   name: "clientReady",
-  once: false,
-  async execute(client) {
-    const logger = new Signale({
-      scope: "LEECD",
-    });
-    const job = new cron.CronJob(
-      "10 8 * * *",
-      async function() {
+  once: true,
+  fetchLeetCodeDaily,
+  execute(client) {
+    if (!process.env.leetcode_channel) return;
+    return scheduleNotification(client, {
+      name: "LEECD", cronTime: "10 8 * * *",
+      async run(signal) {
         const today = new Date().toLocaleDateString("zh-TW", {
           year: "numeric",
           month: "2-digit",
           day: "2-digit",
         });
-        const data = await fetchLeetCodeDaily();
         const leetcode_channel = client.channels.cache.get(
           process.env.leetcode_channel
         );
         if (!leetcode_channel) return;
+        const data = await fetchLeetCodeDaily(signal);
 
         const leetcode_logo = new ThumbnailBuilder().setURL(
           "https://upload.wikimedia.org/wikipedia/commons/1/19/LeetCode_logo_black.png"
@@ -75,11 +72,7 @@ module.exports = {
         const leetcode_description = new TextDisplayBuilder().setContent(
           `${html2md(data.question)
             .replace(/<sub>(.*?)<\/sub>/g, "_$1")
-            .replace(/<sup>(.*?)<\/sup>/g, "^$1")}`
-        );
-
-        const leetcode_error_msg = new TextDisplayBuilder().setContent(
-          [`# 發生錯誤！`, `請回報`].join("\n")
+            .replace(/<sup>(.*?)<\/sup>/g, "^$1").slice(0, 3000).toWellFormed()}`
         );
 
         const leetcode_footer = new TextDisplayBuilder().setContent(
@@ -90,26 +83,14 @@ module.exports = {
           .setLabel("Question")
           .setStyle(ButtonStyle.Link)
           .setURL(
-            `${data.questionLink}/description/?envType=daily-question&envId=${data.date}`
+            `${data.questionLink}description/?envType=daily-question&envId=${data.date}`
           );
-
-        const leetcode_problemButton = new ButtonBuilder()
-          .setLabel("More Problems")
-          .setStyle(ButtonStyle.Link)
-          .setURL(`https://leetcode.com/problems/`);
 
         const leetcode_questionRow = new ActionRowBuilder().addComponents(
           leetcode_questionButton
         );
 
-        const leetcode_problemRow = new ActionRowBuilder().addComponents(
-          leetcode_problemButton
-        );
-
-        const leetcode_container = new ContainerBuilder();
-
-        if (data !== null) {
-          leetcode_container
+        const leetcode_container = new ContainerBuilder()
             .setId(1)
             .setSpoiler(false)
             .setAccentColor(difficulty_color(data.difficulty))
@@ -120,28 +101,14 @@ module.exports = {
             .addTextDisplayComponents(leetcode_description)
             .addActionRowComponents(leetcode_questionRow)
             .addTextDisplayComponents(leetcode_footer);
-        } else {
-          leetcode_container
-            .setId(1)
-            .setSpoiler(false)
-            .addTextDisplayComponents(leetcode_error_msg)
-            .addActionRowComponents(leetcode_problemRow)
-            .addTextDisplayComponents(leetcode_footer);
-        }
 
-        leetcode_channel.send({
-          silent: true,
+        signal.throwIfAborted();
+        await leetcode_channel.send({
           components: [leetcode_container],
-          flags: [MessageFlags.IsComponentsV2],
+          flags: [MessageFlags.IsComponentsV2, MessageFlags.SuppressNotifications],
+          allowedMentions: { parse: [] },
         });
-        logger.success("發布 LeetCode Daily");
       },
-      null,
-      true,
-      "Asia/Taipei"
-    );
-
-    job.start();
-    logger.success("啟動 LeetCode Daily 任務");
+    });
   },
 };

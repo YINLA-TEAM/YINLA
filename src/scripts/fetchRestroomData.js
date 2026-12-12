@@ -1,71 +1,52 @@
-const fs = require("fs");
-const path = require("path");
-const axios = require("axios");
-const { Signale } = require("signale");
-require("dotenv").config();
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { api } = require("../utils/http");
 
-const DATA_DIR = path.join(__dirname, "../data");
-const DATA_PATH = path.join(DATA_DIR, "restroom.json");
-const API_URL = `https://data.moenv.gov.tw/api/v2/fac_p_07?language=zh&api_key=${process.env.moenv_key}`;
+const DATA_PATH = path.join(__dirname, "../data/restroom.json");
 
-async function fetchAllRestroomData() {
-  const allRecords = [];
+async function readPages(key, signal, get = api.get) {
+  if (!key) throw new Error("Missing MOENV key");
+  const records = [];
   const limit = 1000;
-  let offset = 0;
-  let hasMore = true;
-
-  while (hasMore) {
-    const { data } = await axios.get(
-      `${API_URL}&limit=${limit}&offset=${offset}`
-    );
-    const records = Array.isArray(data) ? data : data.records || [];
-    if (records.length > 0) {
-      allRecords.push(...records);
-      offset += limit;
-      if (records.length < limit) {
-        hasMore = false;
-      }
-    } else {
-      hasMore = false;
+  for (let offset = 0; offset < 150000; offset += limit) {
+    const { data } = await get("https://data.moenv.gov.tw/api/v2/fac_p_07", {
+      params: { language: "zh", api_key: key, offset, limit }, signal,
+    });
+    const page = Array.isArray(data) ? data : data?.records;
+    if (!Array.isArray(page) || page.length > limit ||
+        !page.every((item) => typeof item?.name === "string" && typeof item.address === "string")) {
+      throw new Error("Invalid restroom data");
     }
+    records.push(...page);
+    if (page.length < limit && records.length) return records;
+    if (!page.length) break;
   }
-  return allRecords;
+  throw new Error("Empty or incomplete restroom data");
 }
 
-async function updateRestroomData() {
-  fs.mkdirSync(path.dirname(DATA_PATH), { recursive: true });
-  const records = await fetchAllRestroomData();
-  fs.writeFileSync(
-    DATA_PATH,
-    JSON.stringify(
-      {
-        lastUpdate: new Date().toISOString(),
-        records,
-      },
-      null,
-      2
-    )
-  );
-  return records.length;
-}
-
-async function main() {
-  const logger = new Signale({
-    scope: "FETCH_RESTROOM",
-  });
-  try {
-    logger.info("開始取得公共廁所資料...");
-    const count = await updateRestroomData();
-    logger.success(`公共廁所資料已更新，共 ${count} 筆。`);
-  } catch (err) {
-    logger.error("取得公共廁所資料失敗:", err);
+let pending;
+function updateRestroomData(signal) {
+  if (!pending) {
+    const timeout = AbortSignal.timeout(90000);
+    const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
+    pending = (async () => {
+      const records = await readPages(process.env.moenv_key, deadline);
+      await fs.mkdir(path.dirname(DATA_PATH), { recursive: true });
+      const temp = DATA_PATH + "." + process.pid + ".tmp";
+      await fs.writeFile(temp, JSON.stringify({ lastUpdate: new Date().toISOString(), records }));
+      await fs.rename(temp, DATA_PATH);
+      return records.length;
+    })().finally(() => { pending = null; });
   }
+  return pending;
 }
 
 if (require.main === module) {
-  main();
+  require("dotenv").config();
+  updateRestroomData().catch(() => {
+    console.error("取得公共廁所資料失敗");
+    process.exitCode = 1;
+  });
 }
 
-module.exports = {
-  updateRestroomData,
-};
+module.exports = { readPages, updateRestroomData, DATA_PATH };

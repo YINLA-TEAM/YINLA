@@ -4,7 +4,7 @@ const {
   MessageFlags,
   Colors,
 } = require("discord.js");
-const axios = require("axios");
+const { api: axios } = require("../../utils/http");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -49,39 +49,15 @@ module.exports = {
     let UVlevel_message = "";
 
     const uvResult = await axios.get(
-      `https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0003-001?Authorization=${process.env.cwa_key}&format=JSON`
+      `https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0003-001?Authorization=${encodeURIComponent(process.env.cwa_key)}&format=JSON`
     );
     const { records } = uvResult.data;
-    const clearedData = records.Station.map((Station) => {
-      return {
-        StationName: Station.StationName, // 氣象站名
-        StationId: Station.StationId, // 氣象站ID
-        Weather: Station.WeatherElement.Weather, // 天氣狀態
-        VisibilityDescription: Station.WeatherElement.VisibilityDescription, // 能見度
-        SunshineDuration: Station.WeatherElement.SunshineDuration, // 日照時間
-        Precipitation: Station.WeatherElement.Now.Precipitation, // 降水量
-        WindDirection: Station.WeatherElement.WindDirection, // 風向
-        WindSpeed: Station.WeatherElement.WindSpeed, // 風速
-        AirTemperature: Station.WeatherElement.AirTemperature, // 氣溫
-        RelativeHumidity: Station.WeatherElement.RelativeHumidity, // 相對溼度
-        AirPressure: Station.WeatherElement.AirPressure, // 氣壓
-        UVIndex: Station.WeatherElement.UVIndex, // 紫外線指數
-      };
-    });
-
-    /* UVIndex */
-    function getUV(StationName) {
-      return clearedData.find((Station) => Station.StationName === StationName)
-        .UVIndex;
+    const current = records?.Station?.find((row) => row.StationName === station)?.WeatherElement;
+    if (!current || current.UVIndex == null || !String(current.UVIndex).trim()) {
+      return interaction.editReply("此測站目前無紫外線資料。");
     }
-    /* AirTemperature */
-    function getAirTemperature(StationName) {
-      return clearedData.find((Station) => Station.StationName === StationName)
-        .AirTemperature;
-    }
-
-    let uv = getUV(station);
-    let temp = getAirTemperature(station);
+    const uv = Number(current.UVIndex);
+    const temp = current.AirTemperature ?? "—";
 
     if (0 <= uv && uv <= 2) {
       UVlevel_color = Colors.Green;

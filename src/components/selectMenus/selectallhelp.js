@@ -17,7 +17,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed2 = new EmbedBuilder()
@@ -27,7 +27,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed3 = new EmbedBuilder()
@@ -37,7 +37,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed4 = new EmbedBuilder()
@@ -47,7 +47,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed5 = new EmbedBuilder()
@@ -57,7 +57,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed6 = new EmbedBuilder()
@@ -67,7 +67,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed7 = new EmbedBuilder()
@@ -77,7 +77,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const embed8 = new EmbedBuilder()
@@ -87,7 +87,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `</help:1033064221283450965> 請用以下選單選擇指令，會向您詳細介紹`
+        `\`/help\` 請用以下選單選擇指令，會向您詳細介紹`
       );
 
     const common_menu = new StringSelectMenuBuilder()
@@ -174,12 +174,12 @@ module.exports = {
           value: `avatar`,
         }),
         new StringSelectMenuOptionBuilder({
-          emoji: `<:tranlate:1035826480904679424>`,
+          emoji: `🌐`,
           label: `把訊息翻譯成 中/日/英/韓文`,
           value: `translator`,
         }),
         new StringSelectMenuOptionBuilder({
-          emoji: `<:tranlate:1035826480904679424>`,
+          emoji: `🌐`,
           label: `翻譯指令`,
           value: `translator_cmd`,
         })
@@ -193,17 +193,17 @@ module.exports = {
       .setMaxValues(1)
       .setOptions(
         new StringSelectMenuOptionBuilder({
-          emoji: `<:cpbl_logo:1275836738304217181>`,
+          emoji: `⚾`,
           label: `取得 中華職棒賽事`,
           value: `game`,
         }),
         new StringSelectMenuOptionBuilder({
-          emoji: `<:cpbl_logo:1275836738304217181>`,
+          emoji: `⚾`,
           label: `取得 中華職棒即時比分`,
           value: `score`,
         }),
         new StringSelectMenuOptionBuilder({
-          emoji: `<:cpbl_logo:1275836738304217181>`,
+          emoji: `⚾`,
           label: `取得 中華職棒球隊成績`,
           value: `standing`,
         })
@@ -217,7 +217,7 @@ module.exports = {
       .setMaxValues(1)
       .setOptions(
         new StringSelectMenuOptionBuilder({
-          emoji: `<:cpc_logo:1293448641620611082>`,
+          emoji: `🛢️`,
           label: `取得 中油油價`,
           value: `oilPrice`,
         })
@@ -236,9 +236,14 @@ module.exports = {
           value: `news_eq`,
         }),
         new StringSelectMenuOptionBuilder({
-          emoji: `<:cpc_logo:1293448641620611082>`,
+          emoji: `🛢️`,
           label: `中油油價推播`,
           value: `news_oilPrice`,
+        }),
+        new StringSelectMenuOptionBuilder({
+          emoji: `🚨`,
+          label: `天氣警特報推播`,
+          value: `news_weather`,
         }),
         new StringSelectMenuOptionBuilder({
           emoji: `👋`,
@@ -280,61 +285,65 @@ module.exports = {
         })
       );
 
-    if (interaction.values[0] == `1`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `1`) {
+      return interaction.reply({
         embeds: [embed1],
         components: [new ActionRowBuilder({ components: [common_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `2`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `2`) {
+      return interaction.reply({
         embeds: [embed2],
         components: [new ActionRowBuilder({ components: [cwa_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `3`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `3`) {
+      return interaction.reply({
         embeds: [embed3],
         components: [new ActionRowBuilder({ components: [application_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `4`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `4`) {
+      return interaction.reply({
         embeds: [embed4],
         components: [new ActionRowBuilder({ components: [cpbl_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `5`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `5`) {
+      return interaction.reply({
         embeds: [embed5],
         components: [new ActionRowBuilder({ components: [cpc_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `6`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `6`) {
+      return interaction.reply({
         embeds: [embed6],
         components: [new ActionRowBuilder({ components: [news_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `7`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `7`) {
+      return interaction.reply({
         embeds: [embed7],
         components: [new ActionRowBuilder({ components: [transport_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `8`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `8`) {
+      return interaction.reply({
         embeds: [embed8],
         components: [new ActionRowBuilder({ components: [opendata_menu] })],
         flags: MessageFlags.Ephemeral,
       });
     }
+    return interaction.reply({
+      content: "此選項已失效，請重新使用 `/help`。",
+      flags: MessageFlags.Ephemeral,
+    });
   },
 };

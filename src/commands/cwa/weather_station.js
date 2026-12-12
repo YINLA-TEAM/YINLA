@@ -3,7 +3,7 @@ const {
   SlashCommandBuilder,
   MessageFlags,
 } = require("discord.js");
-const axios = require("axios");
+const { api: axios } = require("../../utils/http");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -21,21 +21,22 @@ module.exports = {
       flags: MessageFlags.Ephemeral,
     });
     const wtResult = await axios.get(
-      `https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0001-001?Authorization=${process.env.cwa_key}&StationId=C0F9R0`
+      `https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0001-001?Authorization=${encodeURIComponent(process.env.cwa_key)}&StationId=C0F9R0`
     );
     const { records } = wtResult.data;
 
-    const station = records.Station[0];
+    const station = records?.Station?.[0];
+    if (!station?.WeatherElement || !station.GeoInfo) return interaction.editReply("目前無測站資料。");
     const locaName =
       station.GeoInfo.CountyName + " " + station.GeoInfo.TownName;
-    const wtStatus = station.WeatherElement.Weather;
-    const airTemp = station.WeatherElement.AirTemperature.toString();
-    const relHumid = station.WeatherElement.RelativeHumidity.toString();
-    const airPressure = station.WeatherElement.AirPressure.toString();
-    const highTemp =
-      station.WeatherElement.DailyExtreme.DailyHigh.TemperatureInfo.AirTemperature.toString();
-    const lowTemp =
-      station.WeatherElement.DailyExtreme.DailyLow.TemperatureInfo.AirTemperature.toString();
+    const weather = station.WeatherElement;
+    const display = (value) => String(value ?? "").trim() || "未提供";
+    const wtStatus = display(weather.Weather);
+    const airTemp = display(weather.AirTemperature);
+    const relHumid = display(weather.RelativeHumidity);
+    const airPressure = display(weather.AirPressure);
+    const highTemp = display(weather.DailyExtreme?.DailyHigh?.TemperatureInfo?.AirTemperature);
+    const lowTemp = display(weather.DailyExtreme?.DailyLow?.TemperatureInfo?.AirTemperature);
 
     const wtEmbed = new EmbedBuilder()
       .setAuthor({

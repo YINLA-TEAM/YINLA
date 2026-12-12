@@ -5,14 +5,7 @@ const {
 } = require("discord.js");
 
 const fs = require("fs");
-const path = require("path");
-const { execSync } = require("child_process");
-
-const DATA_PATH = path.join(__dirname, "../../data/restroom.json");
-const UPDATE_SCRIPT = path.join(
-  __dirname,
-  "../../scripts/fetchRestroomData.js"
-);
+const { DATA_PATH, updateRestroomData } = require("../../scripts/fetchRestroomData");
 
 function normalizeCountyName(name) {
   if (!name) return null;
@@ -61,25 +54,27 @@ function needUpdate(lastUpdate) {
   const now = new Date();
   const last = new Date(lastUpdate);
   const diffDays = (now - last) / (1000 * 60 * 60 * 24);
-  return diffDays > 15;
+  return !Number.isFinite(diffDays) || diffDays > 15;
 }
 
 function getLocalRestroomData() {
   if (!fs.existsSync(DATA_PATH)) return { lastUpdate: "", records: [] };
   try {
     const raw = fs.readFileSync(DATA_PATH, "utf8");
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.records)) throw new Error("Invalid cache");
+    return parsed;
   } catch (err) {
-    console.error("讀取本地公共廁所資料失敗:", err);
+    console.error("讀取本地公共廁所資料失敗");
     return { lastUpdate: "", records: [] };
   }
 }
 
 async function updateLocalRestroomData() {
   try {
-    execSync(`node "${UPDATE_SCRIPT}"`, { stdio: "inherit" });
+    await updateRestroomData();
   } catch (err) {
-    console.error("更新本地公共廁所資料失敗:", err);
+    console.error("更新本地公共廁所資料失敗");
   }
 }
 
@@ -192,7 +187,7 @@ module.exports = {
         embeds: [restroomEmbed],
       });
     } catch (err) {
-      console.error("執行 restroom 指令時發生錯誤:", err);
+      console.error("執行 restroom 指令時發生錯誤");
       return interaction.editReply("執行指令時發生錯誤，請稍後再試。");
     }
   },
@@ -315,7 +310,6 @@ module.exports = {
         .slice(0, 25);
 
       if (filtered.length === 0) {
-        console.log("name autocomplete: 無資料");
         await interaction.respond([{ name: "無法取得資料", value: "error" }]);
         return;
       }

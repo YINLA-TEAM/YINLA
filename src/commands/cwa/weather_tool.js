@@ -3,7 +3,7 @@ const {
   SlashCommandBuilder,
   MessageFlags,
 } = require("discord.js");
-const axios = require("axios");
+const { api: axios } = require("../../utils/http");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -52,10 +52,10 @@ module.exports = {
       flags: MessageFlags.Ephemeral,
     });
 
+    const city = interaction.options.getString("city");
+    if (!/^(009|0[12]\d|030)$/.test(city)) throw new Error("Invalid area");
     const wtResult = await axios.get(
-      `https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/F-C0032-${interaction.options.getString(
-        "city"
-      )}?Authorization=${process.env.cwa_key}&downloadType=WEB&format=JSON`
+      `https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/F-C0032-${city}?Authorization=${encodeURIComponent(process.env.cwa_key)}&downloadType=WEB&format=JSON`
     );
     const { cwaopendata } = wtResult.data;
     const location = cwaopendata.Dataset.Locations.Location;

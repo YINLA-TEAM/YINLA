@@ -38,23 +38,27 @@ module.exports = {
       )
       .setDescription(`可以查詢 **賽季球隊成績排名成績**`);
 
-    if (interaction.values[0] == `game`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `game`) {
+      return interaction.reply({
         embeds: [embed1],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `score`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `score`) {
+      return interaction.reply({
         embeds: [embed2],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `standing`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `standing`) {
+      return interaction.reply({
         embeds: [embed3],
         flags: MessageFlags.Ephemeral,
       });
     }
+    return interaction.reply({
+      content: "此選項已失效，請重新使用 `/help`。",
+      flags: MessageFlags.Ephemeral,
+    });
   },
 };

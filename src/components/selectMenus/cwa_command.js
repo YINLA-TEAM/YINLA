@@ -38,7 +38,7 @@ module.exports = {
         iconURL: client.user.displayAvatarURL(),
       })
       .setDescription(
-        `查詢氣象站最新的資料\n資料：\`天氣狀態\`、\`濕度\`、\`氣壓\`、\`氣壓\`、\`當前氣溫\`、\`最高溫\`、\`最低溫\``
+        `查詢氣象站最新的資料\n資料：\`天氣狀態\`、\`濕度\`、\`氣壓\`、\`當前氣溫\`、\`最高溫\`、\`最低溫\``
       );
 
     const embed5 = new EmbedBuilder()
@@ -65,47 +65,51 @@ module.exports = {
       })
       .setDescription(`取得颱風的相關資訊`);
 
-    if (interaction.values[0] == `eq`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `eq`) {
+      return interaction.reply({
         embeds: [embed1],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `radar`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `radar`) {
+      return interaction.reply({
         embeds: [embed2],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `alert`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `alert`) {
+      return interaction.reply({
         embeds: [embed3],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `station`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `station`) {
+      return interaction.reply({
         embeds: [embed4],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `tool`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `tool`) {
+      return interaction.reply({
         embeds: [embed5],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `uv`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `uv`) {
+      return interaction.reply({
         embeds: [embed6],
         flags: MessageFlags.Ephemeral,
       });
     }
-    if (interaction.values[0] == `typhoon`) {
-      await interaction.reply({
+    if (interaction.values?.[0] === `typhoon`) {
+      return interaction.reply({
         embeds: [embed7],
         flags: MessageFlags.Ephemeral,
       });
     }
+    return interaction.reply({
+      content: "此選項已失效，請重新使用 `/help`。",
+      flags: MessageFlags.Ephemeral,
+    });
   },
 };

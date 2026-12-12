@@ -1,0 +1,165 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { request, api } = require("../src/utils/http");
+const { cpblCached, cpblFetch } = require("../src/types/cpblFetch");
+const { fetchSchedule, fetchGameDetail, fetchStandings } = require("../src/types/cpblStats");
+const { parseStatus } = require("../src/commands/publicTransport/trtc");
+const { readPages } = require("../src/scripts/fetchRestroomData");
+const { fetchLeetCodeDaily } = require("../src/events/guild/new_leetcode_daily");
+
+test("public fetch rejects oversized bodies, non-success and aborts a stalled request", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "large") return new Response("123456");
+    if (url === "error") return new Response("no", { status: 503 });
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 2000);
+      options.signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(options.signal.reason);
+      });
+    });
+  });
+  await assert.rejects(request("large", {}, 4), RangeError);
+  await assert.rejects(request("error"), { status: 503 });
+  await assert.rejects(request("wait", {}, 4, 20), { name: "TimeoutError" });
+  assert.equal(api.defaults.maxRedirects, 0);
+});
+
+test("CPBL accepts the stats origin only, rejects bad data and observes cooldown", async (t) => {
+  const queue = [{ Data: { Games: [] } }, {}, { Data: { TeamRecords: { A: { FullYear: [] } } } }];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push([url.href, options.redirect]);
+    return queue.length ? Response.json(queue.shift()) :
+      new Response("", { status: 429, headers: { "retry-after": "1800" } });
+  });
+  await assert.rejects(cpblFetch("https://example.invalid/api/proxy/v1"));
+  await assert.rejects(fetchGameDetail("../"));
+  assert.deepEqual(await fetchSchedule("A", 2026, 10), []);
+  await assert.rejects(fetchSchedule("A", 2026, 11), /schedule/);
+  assert.deepEqual((await fetchStandings(2026)).fullYear, []);
+  await assert.rejects(fetchGameDetail("2026-A-1"), { status: 429 });
+  await assert.rejects(fetchGameDetail("2026-A-1"), /rate limit/);
+  assert.equal(calls.length, 4);
+  for (const [url, redirect] of calls) {
+    assert.equal(new URL(url).origin, "https://stats.cpbl.com.tw");
+    assert.equal(redirect, "error");
+  }
+});
+
+test("concurrent CPBL requests share work and failures do not poison the cache", async () => {
+  let calls = 0;
+  const read = () => cpblCached("unit", 10000, async () => {
+    if (++calls === 1) throw new Error("temporary");
+    return "OK";
+  });
+  await assert.rejects(read());
+  assert.deepEqual(await Promise.all([read(), read(), read()]), ["OK", "OK", "OK"]);
+  assert.equal(await read(), "OK");
+  assert.equal(calls, 2);
+});
+
+test("metro markup changes cannot appear as normal service or select off-site images", () => {
+  const sample = '<div class="route"><b class="routetitle">紅線</b><span class="routebox">R</span>' +
+    '<span class="statusimg"><img title="紅線目前正常營運"></span></div>' +
+    '<div id="abgne_marquee"><marquee><a href="/map.png">公告</a></marquee></div>';
+  const parsed = parseStatus(sample);
+  assert.match(parsed.description, /🟢 目前正常營運/);
+  assert.match(parsed.description, /公告/);
+  assert.equal(parsed.image, "https://web.metro.taipei/map.png");
+  assert.equal(parseStatus(sample.replace("/map.png", "https://example.invalid/")).image, undefined);
+  assert.throws(() => parseStatus("<html></html>"), /Missing/);
+  assert.throws(() => parseStatus(sample.replace("title=", "alt=")), /Incomplete/);
+});
+
+test("restroom pagination preserves good data by rejecting empty and malformed updates", async () => {
+  const sample = { name: "fixture", address: "fixture" };
+  const offsets = [];
+  const get = async (url, { params }) => {
+    offsets.push(params.offset);
+    return { data: { records: Array(params.offset ? 1 : 1000).fill(sample) } };
+  };
+  assert.equal((await readPages("fixture", null, get)).length, 1001);
+  assert.deepEqual(offsets, [0, 1000]);
+  for (const data of [[], {}, [null], [{ name: "missing" }], "HTML"]) {
+    await assert.rejects(readPages("fixture", null, async () => ({ data })));
+  }
+});
+
+test("daily task rejects invalid responses before creating Discord components", async (t) => {
+  const data = {
+    question: "fixture", questionTitle: "fixture", date: "2026-12-12",
+    questionLink: "https://leetcode.com/problems/test", questionFrontendId: 1,
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json(data));
+  assert.equal((await fetchLeetCodeDaily()).questionLink, data.questionLink + "/");
+  data.questionLink = "https://example.invalid/";
+  await assert.rejects(fetchLeetCodeDaily(), /Invalid/);
+});
+
+function fixture(options) {
+  const replies = [];
+  return {
+    replies,
+    options: { getString: (name) => options[name] },
+    deferReply: async () => {},
+    editReply: async (value) => replies.push(value),
+  };
+}
+
+test("YouBike lookup is independent of another user's last autocomplete list", async (t) => {
+  const command = require("../src/commands/youbike/station");
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(url);
+    if (url.endsWith("area-all.json")) return Response.json([{ area_code: "a", area_name_tw: "區" }]);
+    if (url.endsWith("station-min-yb2.json")) return Response.json([
+      { area_code: "a", station_no: "111", name_tw: "甲" },
+      { area_code: "a", station_no: "222", name_tw: "乙" },
+    ]);
+    return Response.json({ retVal: { data: [{ station_no: "111", lat: 24, lng: 121, status: 1 }] } });
+  });
+  await command.autocomplete({
+    options: { getFocused: () => ({ value: "乙", name: "station" }), getString: () => "a" },
+    respond: async () => {},
+  });
+  const item = fixture({ station: "111", area: "a" });
+  await command.execute(item);
+  assert.match(JSON.stringify(item.replies), /甲/);
+  await command.execute(fixture({ station: "bad", area: "a" }));
+  assert.equal(calls.length, 3);
+});
+
+test("weather commands reject invalid radar origins and city parameters, tolerate missing UV", async (t) => {
+  const get = t.mock.method(api, "get", async () => ({
+    data: { records: { Station: [] }, cwaopendata: { dataset: { resource: { ProductURL: "https://example.invalid/" } } } },
+  }));
+  await assert.rejects(require("../src/commands/cwa/weather_tool").execute(fixture({ city: "999" })));
+  assert.equal(get.mock.callCount(), 0);
+  await assert.rejects(require("../src/commands/cwa/radar").execute(fixture({})), /radar/);
+  const uv = fixture({ station: "臺北" });
+  await require("../src/commands/cwa/uv").execute(uv);
+  assert.match(uv.replies[0], /無紫外線/);
+});
+
+test("partial station reports preserve current values when daily extremes are absent", async (t) => {
+  const row = { GeoInfo: { CountyName: "臺中市", TownName: "龍井區" }, WeatherElement: { AirTemperature: 22 } };
+  t.mock.method(api, "get", async () => ({ data: { records: { Station: [row] } } }));
+  const input = fixture({});
+  await require("../src/commands/cwa/weather_station").execute(input);
+  const response = JSON.stringify(input.replies);
+  assert.match(response, /未提供/);
+  assert.match(response, /22/);
+});
+
+test("CWA schedules remain idle without a key", (t) => {
+  const env = process.env;
+  process.env = {};
+  t.after(() => { process.env = env; });
+  t.mock.method(console, "warn", () => {});
+  const client = { jobs: new Set() };
+  for (const file of ["earthquake_report", "s_earthquake_report", "weather_alert"]) {
+    require("../src/events/guild/new_" + file).execute(client);
+  }
+  assert.equal(client.jobs.size, 0);
+});
