@@ -1,42 +1,115 @@
-name: Announce published release
+name: Authorize stable release, promote and announce
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Reviewed GitHub draft or published release ID
+        required: true
+        type: string
   release:
     types: [published]
 
 permissions: {}
 
 concurrency:
-  group: release-announcement-${{ github.event.release.id }}
+  group: yinla-stable-release
   cancel-in-progress: false
 
 jobs:
-  announce:
-    name: Post release announcement
+  publish:
+    name: Authorize stable publication
     if: >-
-      github.repository == 'YINLA-TEAM/YINLA' &&
-      github.event.release.draft == false &&
-      github.event.release.prerelease == false
-    environment: release-announcement
+      github.repository == 'YINLA-TEAM/YINLA' && vars.YINLA_RELEASE_MODE == 'stable' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && github.event.release.draft == false && github.event.release.prerelease == false))
+    environment: release-publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     permissions:
-      contents: write # Append the deduplication marker to the release body
+      pull-requests: read # Check the reviewed Release PR
+      actions: read # Verify the sealed main run receipt
+      contents: write # Approve the existing draft
     steps:
-      - name: Use trusted main tooling, never run the tagged source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the released commit to be on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" HEAD
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Post Discord announcement
+      - name: Verify release and publish
         env:
+          RELEASE_ID: ${{ inputs.release_id || github.event.release.id }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE }}
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: node scripts/publish-release.js publish
+
+  promote:
+    name: Promote the verified manifest
+    needs: publish
+    if: >-
+      github.repository == 'YINLA-TEAM/YINLA' && vars.YINLA_RELEASE_MODE == 'stable' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && github.event.release.draft == false && github.event.release.prerelease == false))
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: read # Check the reviewed Release PR
+      actions: read # Verify the sealed main run receipt
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify release and promote
+        env:
+          RELEASE_ID: ${{ inputs.release_id || github.event.release.id }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE }}
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: node scripts/publish-release.js promote
+
+  announce:
+    name: Deliver the Discord announcement
+    needs: promote
+    if: >-
+      github.repository == 'YINLA-TEAM/YINLA' && vars.YINLA_RELEASE_MODE == 'stable' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && github.event.release.draft == false && github.event.release.prerelease == false))
+    environment: release-announcement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: read # Check the reviewed Release PR
+      actions: read # Verify the sealed main run receipt
+      contents: write # Reserve and complete the announcement
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify release and announce
+        env:
+          RELEASE_ID: ${{ inputs.release_id || github.event.release.id }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE }}
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/announce-release.js
+        run: node scripts/publish-release.js announce

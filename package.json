@@ -10,7 +10,10 @@
     "check:syntax": "node scripts/check-syntax.js",
     "lint": "eslint src scripts test eslint.config.js",
     "test": "node --test",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-lines=75 --test-coverage-branches=75 --test-coverage-functions=80 --test-coverage-include='src/**/*.js' --test-coverage-include='scripts/*.js'"
+    "coverage": "node --test --experimental-test-coverage --test-coverage-lines=75 --test-coverage-branches=75 --test-coverage-functions=80 --test-coverage-include='src/**/*.js' --test-coverage-include='scripts/*.js'",
+    "commit:check": "node scripts/check-commits.js",
+    "release:plan": "node scripts/release.js preview",
+    "verify": "npm run check:syntax && npm run lint && npm run coverage && npm run preflight"
   },
   "repository": {
     "type": "git",

@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: yinla-main-preparation
+  cancel-in-progress: false
+
 jobs:
   verify:
     permissions:
@@ -15,3 +19,158 @@ jobs:
     # Same-commit reusable workflow, resolved by GitHub before checkout.
     # Switch to $/ when actionlint supports it (v1.7.12 rejects that syntax).
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+
+  plan:
+    name: Calculate verified release plan
+    needs: verify
+    if: github.repository == 'YINLA-TEAM/YINLA' && github.ref == 'refs/heads/main' && needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE || 'dry-run' }}
+        run: node scripts/release.js plan
+
+  prepare:
+    name: Maintain the draft Release PR
+    needs: [verify, plan]
+    if: >-
+      github.repository == 'YINLA-TEAM/YINLA' && github.ref == 'refs/heads/main' &&
+      (vars.YINLA_RELEASE_MODE == 'draft' || vars.YINLA_RELEASE_MODE == 'stable') &&
+      needs.plan.outputs.action == 'prepare'
+    environment: release-pr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # Create a new release branch, never update main
+      pull-requests: write # Maintain one draft PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE }}
+          PLAN_HASH: ${{ needs.plan.outputs.fingerprint }}
+        run: node scripts/release.js prepare
+
+  stage:
+    name: Seal immutable images
+    needs: [verify, plan]
+    if: >-
+      github.repository == 'YINLA-TEAM/YINLA' && github.ref == 'refs/heads/main' &&
+      (vars.YINLA_RELEASE_MODE == 'draft' || vars.YINLA_RELEASE_MODE == 'stable') &&
+      needs.plan.outputs.action == 'stage'
+    environment: release-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # Check the reviewed Release PR
+    outputs:
+      receipt: ${{ steps.stage.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Check same-run archive identity
+        env:
+          NAME: ${{ needs.verify.outputs.image_name }}
+          HASH: ${{ needs.verify.outputs.image_hash }}
+        run: |
+          [[ "$NAME" =~ ^image-$GITHUB_SHA-[1-9][0-9]*$ ]]
+          [[ "$HASH" =~ ^[a-f0-9]{64}$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.verify.outputs.image_name }}
+          path: ${{ runner.temp }}/verified
+          digest-mismatch: error
+      - name: Load only the verified image
+        env:
+          HASH: ${{ needs.verify.outputs.image_hash }}
+        run: |
+          cd "$RUNNER_TEMP/verified"
+          printf '%s  image.tar\n' "$HASH" | sha256sum --check
+          docker load --input image.tar
+      - id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE }}
+          PLAN_HASH: ${{ needs.plan.outputs.fingerprint }}
+          IMAGE_ATTEMPT: ${{ needs.verify.outputs.image_attempt }}
+          IMAGE_HASH: ${{ needs.verify.outputs.image_hash }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          IMAGE_NAME: ${{ needs.verify.outputs.image_name }}
+          DOCKER_CONFIG: ${{ runner.temp }}/registry
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout' EXIT
+          node scripts/release.js stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: receipt-${{ steps.stage.outputs.seal }}
+          path: ${{ runner.temp }}/receipt.json
+          retention-days: 30
+          if-no-files-found: error
+
+  draft:
+    name: Create reviewed release draft
+    needs: [verify, plan, stage]
+    if: >-
+      github.repository == 'YINLA-TEAM/YINLA' && github.ref == 'refs/heads/main' &&
+      (vars.YINLA_RELEASE_MODE == 'draft' || vars.YINLA_RELEASE_MODE == 'stable') &&
+      needs.plan.outputs.action == 'stage'
+    environment: release-draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # Create a draft only
+      pull-requests: read # Check the reviewed Release PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ vars.YINLA_RELEASE_MODE }}
+          PLAN_HASH: ${{ needs.plan.outputs.fingerprint }}
+          IMAGE_ATTEMPT: ${{ needs.verify.outputs.image_attempt }}
+          IMAGE_HASH: ${{ needs.verify.outputs.image_hash }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          IMAGE_RECEIPT: ${{ needs.stage.outputs.receipt }}
+        run: node scripts/release.js draft

@@ -6,6 +6,8 @@ on:
     outputs:
       image_name:
         value: ${{ jobs.image.outputs.name }}
+      image_attempt:
+        value: ${{ jobs.image.outputs.attempt }}
       image_hash:
         value: ${{ jobs.image.outputs.hash }}
 
@@ -30,6 +32,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: Check the actual linear branch range
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/check-commits.js --range "$BASE" "$HEAD_SHA"
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run check:syntax
       - run: npm run lint
@@ -119,13 +126,17 @@ jobs:
     outputs:
       name: ${{ steps.save.outputs.name }}
       hash: ${{ steps.save.outputs.hash }}
+      attempt: ${{ steps.save.outputs.attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build and check startup offline
         run: |
-          docker build --pull --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "yinla:$GITHUB_SHA" .
+          version=$(jq -er '.version' package.json)
+          docker build --pull --platform linux/amd64 --build-arg "VERSION=$version" --build-arg "REVISION=$GITHUB_SHA" -t "yinla:$GITHUB_SHA" .
+          docker image inspect "yinla:$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" --arg version "$version" '
+            .[0].Config.Labels | .["org.opencontainers.image.revision"] == $sha and .["org.opencontainers.image.version"] == $version'
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             "yinla:$GITHUB_SHA" node src/preflight.js
       - name: Scan OS and application packages
@@ -138,6 +149,7 @@ jobs:
         run: |
           docker save --output "$RUNNER_TEMP/image.tar" "yinla:$GITHUB_SHA"
           echo "hash=$(sha256sum "$RUNNER_TEMP/image.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "name=image-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
