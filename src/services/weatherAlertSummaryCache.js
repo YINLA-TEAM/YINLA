@@ -1,9 +1,11 @@
 const { createHash } = require("crypto");
-const fs = require("fs/promises");
+const fs = require("node:fs/promises");
 const path = require("path");
 const {
   getWeatherAlertAiModel,
+  getLiteLLMProxyBaseUrl,
   summarizeWeatherAlert,
+  isValidSummary,
 } = require("./weatherAlertSummary");
 const { getWeatherAlertSignature } = require("../utils/weatherAlert");
 
@@ -29,24 +31,22 @@ async function loadCache() {
 
   cacheLoadPromise = (async () => {
     try {
+      if ((await fs.stat(getCachePath())).size > 2 * 1024 * 1024) {
+        throw new Error("AI cache exceeds limit");
+      }
       const parsed = JSON.parse(await fs.readFile(getCachePath(), "utf8"));
-      cacheData = parsed?.summaries && typeof parsed.summaries === "object"
+      cacheData = parsed?.summaries && typeof parsed.summaries === "object" && !Array.isArray(parsed.summaries)
         ? parsed.summaries
         : {};
     } catch (error) {
       if (error.code !== "ENOENT") {
-        throw new Error(`無法讀取 AI 摘要快取: ${error.message}`);
+        throw new Error("Unable to read AI cache");
       }
       cacheData = {};
     }
     return cacheData;
-  })();
-
-  try {
-    return await cacheLoadPromise;
-  } finally {
-    cacheLoadPromise = null;
-  }
+  })().finally(() => { cacheLoadPromise = null; });
+  return cacheLoadPromise;
 }
 
 async function saveCache() {
@@ -78,9 +78,12 @@ function getWeatherAlertCacheKey(alert) {
 
 async function getOrCreateWeatherAlertSummary(alert) {
   const { cacheVersion, key, model } = getWeatherAlertCacheKey(alert);
+  if (!model || !getLiteLLMProxyBaseUrl() || !process.env.LITELLM_API_KEY) {
+    return { summary: null, cacheHit: false };
+  }
   const cache = await loadCache();
   const cached = cache[key];
-  if (cached?.summary) {
+  if (isValidSummary(cached?.summary)) {
     return { summary: cached.summary, cacheHit: true };
   }
 
@@ -89,10 +92,13 @@ async function getOrCreateWeatherAlertSummary(alert) {
     return { summary: await pending, cacheHit: true };
   }
 
+  if (inFlightSummaries.size >= 2) return { summary: null, cacheHit: false };
   const generation = (async () => {
     const summary = await summarizeWeatherAlert(alert);
     if (!summary) return null;
 
+    const keys = Object.keys(cache);
+    for (const old of keys.slice(0, Math.max(0, keys.length - 255))) delete cache[old];
     cache[key] = {
       summary,
       model,
@@ -101,9 +107,9 @@ async function getOrCreateWeatherAlertSummary(alert) {
     };
     try {
       await saveCache();
-    } catch (error) {
+    } catch {
       delete cache[key];
-      throw new Error(`無法儲存 AI 摘要快取: ${error.message}`);
+      throw new Error("Unable to write AI cache");
     }
     return summary;
   })();

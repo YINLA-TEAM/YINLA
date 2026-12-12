@@ -7,14 +7,19 @@ function getWeatherAlertAiModel() {
 function getLiteLLMProxyBaseUrl() {
   const baseURL =
     process.env.LITELLM_PROXY_URL ?? process.env.WEATHER_ALERT_AI_BASE_URL;
-  return baseURL?.replace(/\/$/, "") ?? null;
+  if (!baseURL) return null;
+  const url = URL.parse(baseURL);
+  if (!url || url.search || url.hash || url.username || url.password) return null;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return null;
+  return url.href.replace(/\/$/, "");
 }
 
 function getTextContent(content) {
   if (typeof content === "string") return content.trim();
   if (Array.isArray(content)) {
     return content
-      .map((part) => (typeof part === "string" ? part : part?.text ?? ""))
+      .map((part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
       .join("")
       .trim();
   }
@@ -28,13 +33,13 @@ function getTextContent(content) {
  * @param {object} alert
  * @returns {Promise<string | null>}
  */
-async function summarizeWeatherAlert(alert) {
+async function summarizeWeatherAlert(alert, post = axios.post) {
   const apiKey = process.env.LITELLM_API_KEY;
   const baseURL = getLiteLLMProxyBaseUrl();
   const model = getWeatherAlertAiModel();
-  if (!apiKey || !baseURL || !model) return null;
+  if (!apiKey || !baseURL || !model || !alert.content || alert.content.length > 4096) return null;
 
-  const response = await axios.post(
+  const response = await post(
     `${baseURL}/chat/completions`,
     {
       model,
@@ -50,26 +55,33 @@ async function summarizeWeatherAlert(alert) {
         },
       ],
       temperature: 0.2,
-      max_tokens: 8192,
+      max_tokens: 1024,
     },
     {
       headers: { Authorization: `Bearer ${apiKey}` },
-      timeout: 120000,
+      timeout: 8000,
+      signal: AbortSignal.timeout(8000),
+      maxRedirects: 0,
+      maxContentLength: 64 * 1024,
     }
   );
 
   const choice = response.data?.choices?.[0];
   const summary = getTextContent(choice?.message?.content);
-  if (!summary) {
-    throw new Error(
-      `AI API 未回傳摘要內容 (finish_reason: ${choice?.finish_reason ?? "unknown"})`
-    );
+  if (!isValidSummary(summary) || (choice?.finish_reason && choice.finish_reason !== "stop")) {
+    throw new Error("Invalid AI summary");
   }
 
   return summary;
 }
 
+function isValidSummary(value) {
+  return typeof value === "string" && value.trim().length > 0 &&
+    value.length <= 200 && Array.from(value).length <= 100 && !/[@<>`*_~[\]\r\n]|https?:/i.test(value);
+}
+
 module.exports = {
+  isValidSummary,
   getLiteLLMProxyBaseUrl,
   getTextContent,
   getWeatherAlertAiModel,
