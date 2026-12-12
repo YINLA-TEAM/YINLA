@@ -122,6 +122,17 @@ test("keep untrusted CI read only and explicitly call announcement after protect
   assert.match(main, /needs\.verify\.result == 'success'/);
   assert.match(main, /YINLA_RELEASE_MODE \|\| 'dry-run'/);
   assert.doesNotMatch(main, /:latest|LITELLM|RELEASE_AI|publish-release/);
+  assert.match(ci, /YINLA_HISTORY_HEAD: .*pull_request\.head\.sha \|\| github\.sha.*\n +run: npm run coverage/);
+  const guard = 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"';
+  const jobs = stable.split("uses: actions/checkout@").slice(1);
+  assert.equal(jobs.length, 3);
+  for (const job of jobs) {
+    assert.ok(job.indexOf(guard) > job.indexOf("ref: refs/heads/main") && job.includes("ref: refs/heads/main"));
+    assert.ok(job.indexOf(guard) < job.indexOf("uses: actions/setup-node@"));
+  }
+  const check = sha => spawnSync("bash", ["-c", guard], { env: { ...process.env, GITHUB_SHA: sha } }).status;
+  assert.equal(check(spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()), 0);
+  assert.equal(check("0".repeat(40)), 1);
   assert.match(stable, /workflow_dispatch:/);
   assert.match(stable, /needs: publish[\s\S]+needs: promote[\s\S]+node scripts\/publish-release.js announce/);
   assert.match(stable, /YINLA_RELEASE_MODE == 'stable'/);
