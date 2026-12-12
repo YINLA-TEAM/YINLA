@@ -266,7 +266,7 @@ test("Bound Discord retry delays and avoid arbitrary URL leaks", async () => {
   assert.ok(attempts[0].signal instanceof AbortSignal);
   await assert.rejects(sendDiscordWebhook({}, {
     webhookUrl, fetchFn: async () => { throw new Error(webhookUrl); },
-  }), (error) => !error.message.includes(webhookUrl));
+  }), { name: "Error", message: "Release 公告請求失敗或逾時" });
 });
 
 test("Update the current release body only after accepted delivery", async () => {
