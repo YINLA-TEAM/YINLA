@@ -143,3 +143,53 @@ test("keep untrusted CI read only and explicitly call announcement after protect
     }
   }
 });
+
+test("resolve one linux/amd64 manifest without replacing the attested index bytes", async () => {
+  const child = { digest: image.digest, platform: { os: "linux", architecture: "amd64" } };
+  const proof = { digest: "sha256:" + "a".repeat(64), platform: { os: "unknown", architecture: "unknown" },
+    annotations: { "vnd.docker.reference.type": "attestation-manifest", "vnd.docker.reference.digest": child.digest } };
+  const index = JSON.stringify({ manifests: [child, proof] });
+  const root = "sha256:" + hash(index);
+  let members;
+  let wrongChild = false;
+  const read = await registry(env, false, async url => {
+    if (url instanceof URL) return Response.json({ token: "fixture" });
+    const nested = url.endsWith("/" + child.digest);
+    const payload = nested ? (wrongChild ? "{}" : bytes) : JSON.stringify({ manifests: members });
+    return new Response(payload, { headers: { "docker-content-digest": "sha256:" + hash(payload),
+      "content-type": "application/vnd.oci.image." + (nested ? "manifest" : "index") + ".v1+json" } });
+  });
+  members = [child, proof];
+  const verified = await read(tag);
+  assert.equal(verified.digest, root);
+  assert.equal(verified.config, config);
+  assert.equal(verified.bytes.toString(), index);
+  assert.equal(await seal(read, assert.fail, tag, plan.version, config, root), root);
+  await assert.rejects(seal(read, assert.fail, tag, plan.version, config, image.digest), /verified/);
+  wrongChild = true;
+  await assert.rejects(read(tag), /manifest/);
+  wrongChild = false;
+  for (members of [[child, child], [proof], [child, { ...proof, annotations: {} }]]) {
+    await assert.rejects(seal(read, assert.fail, tag, plan.version, config), /different|verified/);
+  }
+});
+
+test("derive the config digest from the exact saved tag, independently of the Docker image ID", () => {
+  const { archiveConfig } = require("../scripts/release-image");
+  const local = "yinla:" + plan.releaseSha;
+  const raw = JSON.stringify({ os: "linux", architecture: "amd64", config: {
+    Labels: { "org.opencontainers.image.version": plan.version, "org.opencontainers.image.revision": plan.releaseSha },
+    Env: ["YINLA_REVISION=" + plan.releaseSha],
+  } });
+  for (const file of ["blobs/sha256/" + hash(raw), hash(raw) + ".json"]) {
+    const rows = [{ RepoTags: [local], Config: file }];
+    const read = path => Buffer.from(path === "manifest.json" ? JSON.stringify(rows) : raw);
+    assert.equal(archiveConfig(local, plan, read), "sha256:" + hash(raw));
+    assert.throws(() => archiveConfig("other", plan, read));
+    assert.throws(() => archiveConfig(local, { ...plan, version: "1.2.4" }, read));
+    rows[0].Config = "blobs/sha256/" + "0".repeat(64);
+    assert.throws(() => archiveConfig(local, plan, read));
+    rows[0].Config = "../config";
+    assert.throws(() => archiveConfig(local, plan, read));
+  }
+});

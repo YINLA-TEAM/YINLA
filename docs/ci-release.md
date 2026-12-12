@@ -86,6 +86,8 @@ npm run --silent release:plan -- "$(git rev-parse HEAD)" --inventory "$snapshot/
 | promote · production | 另行核准。相同來源限制，GitHub 唯讀。只在穩定版、tag SHA 與版本映像全部一致時以受保護 Docker Hub 憑證將相同 manifest 指向 latest。先前 digest 漂移即停。 |
 | announce · release-announcement | 另行核准。相同來源限制。確認 latest digest 後使用 DISCORD_RELEASE_WEBHOOK_URL，contents write 用於保留及完成送達標記。禁用提及，只傳固定摘要、遷移警示與完整 Release 連結。 |
 
+發版時以已驗證的 image.tar 內指定標籤的設定檔內容計算 config digest，另行核對版本、平台及 revision。Docker inspect 的 ID 也可能是 manifest 或 OCI index 的 digest。若 ID 與 config 不同，registry 的最上層 digest 必須等於該 ID。索引限一份 linux/amd64 映像及連回它的 attestation，逐層驗證 manifest 位元組及 config 引用。升版沿用最上層原始位元組。這些檢查未驗證 attestation 簽章。若 registry 改寫格式，停止對帳。
+
 DOCKERHUB_USERNAME 為各映像查詢工作可讀的變數。正式流程各工作以 actions read 檢查成功的 main push run、SHA 和收據雜湊命名的 artifact。保留 30 天。只接受對應的 GitHub Actions bot PR 與草稿。流程假設所有受保護寫入者遵守同一個發版凍結期，跨 GitHub、Docker Hub 和 Discord 沒有原子交易。
 
 [GitHub 事件規則](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) 使 GITHUB_TOKEN 建立或更新的 PR 可能等待有寫入權限者在 PR 核准工作。須確認該 head 的六項結果；沒有檢查就阻擋合併。自動推送與發布不能假設會產生下一次工作。正式 dispatch 直接串接 publish、promote、announce。人工發布的 published 事件也走同一條序列。兩條入口共用 concurrency 和送達狀態。無需新增廣泛權限 token。
