@@ -1,3 +1,4 @@
+const { buildVersion } = require("../../utils/buildVersion");
 const { Signale } = require("signale");
 
 module.exports = {
@@ -10,6 +11,6 @@ module.exports = {
     logger.info(`機器人 : ${client.user.username}`);
     logger.info(`BOT ID : ${client.user.id}`);
     logger.info(`伺服器 : ${client.guilds.cache.size} 個`);
-    logger.info(`YINLA ${require("../../../package.json").version} 已啟動`);
+    logger.info(`YINLA ${buildVersion()} 已啟動`);
   },
 };

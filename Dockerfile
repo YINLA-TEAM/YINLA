@@ -17,6 +17,11 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=dependencies /bot/node_modules ./node_modules
 COPY package.json License ./
 COPY src/ ./src/
+ARG REVISION=local
+ARG VERSION=local
+ENV YINLA_REVISION=$REVISION
+LABEL org.opencontainers.image.revision=$REVISION org.opencontainers.image.version=$VERSION
 USER node
-RUN node src/preflight.js
+RUN node -e 'if (process.argv[1] !== "local" && require("./package.json").version !== process.argv[1]) process.exit(1)' "$VERSION" \
+    && node src/preflight.js
 CMD ["node", "src/index.js"]
