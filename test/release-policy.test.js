@@ -89,10 +89,13 @@ test("reconcile releases and tags including drafts, prereleases and inconsistent
 });
 
 test("historical prefix is complete, ordered, traceable and cannot be extended", () => {
-  const ids = git("rev-list", "--reverse", "--first-parent", legacy.base + "..HEAD").trim().split("\n").slice(0, 13);
+  // The checked-out PR merge tree has a different first parent from the reviewed head.
+  const head = process.env.YINLA_HISTORY_HEAD || git("rev-parse", "HEAD").trim();
+  const ids = range(legacy.base, head).slice(0, 13);
   assert.equal(ids.length, 13);
   assert.ok(git("diff", "--name-status", "0.27.1", "0.28.0").includes("A\tsrc/services/weatherAlertSummary.js"));
-  const plan = planRange("0.28.0", ids.at(-1));
+  const plan = planRange("0.28.0", ids.at(-1), { tags: ["0.28.0"] });
+  assert.throws(() => planRange("0.28.0", ids.at(-1), { tags: ["0.28.0", "0.29.0"] }), /already exists/);
   assert.equal(plan.version, "0.29.0");
   assert.equal(plan.current, "0.28.1");
   assert.equal(plan.changes[3].impact, "none");

@@ -41,6 +41,8 @@ jobs:
       - run: npm run check:syntax
       - run: npm run lint
       - name: Unit, integration, command registration, localization and coverage
+        env:
+          YINLA_HISTORY_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: npm run coverage
       - name: Generate production SBOM
         run: npm sbom --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
