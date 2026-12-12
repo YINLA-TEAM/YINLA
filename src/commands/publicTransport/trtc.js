@@ -1,50 +1,37 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
-const cheerio = require('cheerio');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js");
+const { request } = require("../../utils/http");
+const { parseFragment, findAll, attr, text } = require("../../utils/html");
 
-const fetchTRTCweb = async () => {
-  const response = await fetch("https://web.metro.taipei/c/servicerealstatus2023.asp", { method: 'GET' });
-  const data = await response.text();
-  const $ = cheerio.load(data);
+const base = "https://web.metro.taipei/c/servicerealstatus2023.asp";
 
-  const routeArray = [];
-  const status = [];
-
-  $('.route').each((i, elem) => {
-    const RouteName = $(elem).find('.routetitle').text().trim();
-    const RouteTag = $(elem).find('.routebox').text().trim();
-    const RouteStatus = $(elem).find('.statusimg img').attr('title');
-
-    routeArray.push({
-      RouteName,
-      RouteTag,
-      RouteStatus,
-    })
-  })
-
-  const Announcement = $('#abgne_marquee marquee')?.text().trim() || "目前沒有公告事項";
-  const IMG = $('#abgne_marquee marquee a')?.attr('href') || null;
-
-  status.push({
-    Announcement,
-    IMG,
-  })
-
-  return {
-    routeArray,
-    status
-  };
-}
-
-const stautuType = (route, msg) => {
-  let statu = "";
-  if (msg == route + "目前正常營運") statu = "🟢 目前正常營運";
-  else if (msg == route + "目前非營運時間") statu = "⚪️ 目前非營運時間";
-  else if (msg == route + "系統異常") statu = "🟠 系統異常"
-  else statu = '🟡' + msg;
-  return statu;
+function parseStatus(html) {
+  const page = parseFragment(html);
+  const routes = findAll(page, ".route").map((node) => {
+    const name = text(findAll(node, ".routetitle")[0]);
+    const tag = text(findAll(node, ".routebox")[0]);
+    const status = attr(findAll(findAll(node, ".statusimg")[0], "img")[0], "title");
+    if (!name || !tag || !status) throw new Error("Incomplete metro status");
+    const label = status.startsWith(name) ? status.slice(name.length) : status;
+    const icon = new Map([
+      ["目前正常營運", "🟢"], ["目前非營運時間", "⚪️"], ["系統異常", "🟠"],
+    ]).get(label) ?? "🟡";
+    return `**${tag}** - **${name}**：${icon} ${label}`;
+  });
+  if (!routes.length) throw new Error("Missing metro routes");
+  const marquee = findAll(findAll(page, "#abgne_marquee")[0], "marquee")[0];
+  const announcement = text(marquee) || "目前沒有公告事項";
+  const href = attr(findAll(marquee, "a")[0], "href");
+  let image;
+  if (href && URL.canParse(href, base)) {
+    const url = new URL(href, base);
+    if (url.protocol === "https:" && url.hostname.endsWith(".metro.taipei") &&
+        !url.username && !url.password && !url.port) image = url.href;
+  }
+  return { description: routes.join("\n") + "\n```" + announcement.replaceAll("`", "ˋ") + "```", image };
 }
 
 module.exports = {
+  parseStatus,
   data: new SlashCommandBuilder()
     .setName('mrt-trtc')
     .setNameLocalizations({
@@ -58,7 +45,7 @@ module.exports = {
       flags: MessageFlags.Ephemeral,
     });
 
-    const data = await fetchTRTCweb();
+    const data = parseStatus((await request(base)).text());
     const routeEmbed = new EmbedBuilder()
       .setAuthor({
         name: "臺北捷運",
@@ -66,13 +53,10 @@ module.exports = {
       })
       .setThumbnail('https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Taipei_mrt_logo.svg/2473px-Taipei_mrt_logo.svg.png')
       .setTitle("目前營運狀態")
-      .setDescription(
-        `${data.routeArray.map((route) => `**${route.RouteTag}** - **${route.RouteName}**：${stautuType(route.RouteName, route.RouteStatus)}`).join('\n')}\n
-                \`\`\`${data.status[0].Announcement}\`\`\`
-            `)
-      .setImage(data.status[0].IMG)
-      .setColor('Blue')
-      .setFooter({ text: "資料來源 臺北大眾捷運股份有限公司" })
+      .setDescription(data.description)
+      .setColor("Blue")
+      .setFooter({ text: "資料來源 臺北大眾捷運股份有限公司" });
+    if (data.image) routeEmbed.setImage(data.image);
 
     await interaction.editReply({
       embeds: [routeEmbed]

@@ -1,5 +1,11 @@
 node_modules/
 data/
 .env
-
-docs/
+.env.*
+!.env.example
+coverage/
+*.log
+docs/*
+!docs/maintenance/
+!docs/translation.md
+!docs/ci-release.md
