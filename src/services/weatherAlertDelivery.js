@@ -1,3 +1,4 @@
+const { RESTJSONErrorCodes } = require("discord.js");
 const { getOrCreateWeatherAlertSummary } = require("./weatherAlertSummaryCache");
 const { isValidSummary } = require("./weatherAlertSummary");
 const { logWeatherAlertAiSummary } = require("./weatherAlertAiLog");
@@ -47,7 +48,14 @@ async function pushWeatherAlerts(client, model, signal, rows, options) {
     for (const [key, alert] of alerts) {
       if (confirmed.has(key)) continue;
       signal.throwIfAborted();
-      await deliver(alert, row.AiSummaryEnabled === true, target.send);
+      try {
+        await deliver(alert, row.AiSummaryEnabled === true, target.send);
+      } catch (error) {
+        // Only an explicit payload rejection is specific to this alert.
+        if (error?.code !== RESTJSONErrorCodes.InvalidFormBodyOrContentType) throw error;
+        console.warn("[weather] Alert payload rejected, leaving it unconfirmed");
+        continue;
+      }
       confirmed.add(key);
       // A failed send of a later alert must not replay completed ones.
       await target.save({ LastAlertSignatures: [...confirmed] });
