@@ -42,6 +42,22 @@ Verify Action refs in the source repository using the signed commit and release 
 
 用 `npm run release:plan -- "$(git rev-parse HEAD)"` 做唯讀 GitHub 查詢及本機 Git 分析。需要完整 tags、可讀取的 GitHub API 及已提交的目標。公開查詢看不到私人草稿，寫入前另用受保護工作重查。JSON 含 previous、base、source、current、impact、version、changes、migrationReview 和 notes。預演不寫版本、標籤、PR、映像或公告。
 
+若匿名 GitHub API 額度耗盡，可用已登入的 gh 在私有暫存目錄保存唯讀清單。用同一清單重現預演，記下擷取時間，勿將未公開草稿資料提交 Git。受保護工作拒絕本機清單，始終重新查詢。
+
+```sh
+set -eo pipefail
+umask 077
+snapshot=$(mktemp -d)
+gh api --paginate --slurp 'repos/YINLA-TEAM/YINLA/releases?per_page=100' |
+  jq '[.[][] | {tag_name, prerelease, draft, published_at}]' > "$snapshot/releases.json"
+gh api --paginate --slurp 'repos/YINLA-TEAM/YINLA/tags?per_page=100' |
+  jq '[.[][] | {name, commit:{sha:.commit.sha}}]' > "$snapshot/tags.json"
+latest=$(gh api repos/YINLA-TEAM/YINLA/releases/latest --jq .tag_name)
+jq -n --slurpfile r "$snapshot/releases.json" --slurpfile t "$snapshot/tags.json" --arg v "$latest" \
+  '{releases:$r[0], tags:$t[0], latest:$v}' > "$snapshot/inventory.json"
+npm run --silent release:plan -- "$(git rev-parse HEAD)" --inventory "$snapshot/inventory.json"
+```
+
 [規劃器](../scripts/generate-release-notes.js) 分頁讀取 GitHub Releases 和 tags。僅接受標準裸數字 X.Y.Z，排除草稿、prerelease 和非規範名稱，最高有效穩定版須與 latest、遠端 tag 和本機解開後的 commit 一致，且目標沿單一父鏈可回到基準。查核基準的 package、lock 和 changelog。新版本撞到任何 tag 或 release（含草稿）即停止。發布端只允許重新確認指定的同一份草稿或正式版。
 
 自基準後取所有 [impact](../commit.md) 的最高值一次，遵循 [SemVer](https://semver.org/) 並明訂 0.x 行為。none 不發布，patch 加一修訂號，minor 加一次版號並歸零修訂號。breaking 在 0.x 提高次版號，1.x 起提高主版號並歸零其餘欄位，須審核遷移。依賴版本和提交數不參與計算。若要明確核准主版里程碑，以獨立審查的 `release/milestone.json` 指定例如 `{"from":"0.29.0","to":"1.0.0","reason":"Approve the stable public contract"}`。僅對完全一致的先前穩定版有效，須有可發布內容，只可升到下一個 X.0.0。0.x 不自動升到 1.0.0。

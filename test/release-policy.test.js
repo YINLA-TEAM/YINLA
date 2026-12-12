@@ -7,7 +7,7 @@ const { parseCommit, git, range } = require("../scripts/commit-policy");
 const { checkRange, main } = require("../scripts/check-commits");
 const { decide, selectBase, validateVersion, planRange, bootstrap, renderReleaseNotes, releaseFiles,
   releaseTitle, repo, url, hash, tagSha } = require("../scripts/generate-release-notes");
-const { preparePR, proposal, calculate, github, trust, reviewed } = require("../scripts/release");
+const { preparePR, proposal, calculate, github, trust, reviewed, run } = require("../scripts/release");
 const { releaseBody, revisionTag } = require("../scripts/release-image");
 const { publish, reconcile, verifySeal } = require("../scripts/publish-release");
 const legacy = require("../release/bootstrap.json");
@@ -196,6 +196,20 @@ test("release intent is exact, is not recursive, and rejects changes to the cand
   fs.writeFileSync("unrelated", "not generated");
   assert.throws(() => checkRange(later, commit("chore(release): prepare 1.2.5 from 1.2.4")));
   assert.throws(() => checkRange(source, later));
+});
+
+test("offline preview replays the same catalog without granting publication authority", async t => {
+  const { source, version, base } = fixture(t);
+  fs.writeFileSync("inventory.json", JSON.stringify({ releases: [published(version)],
+    tags: [{ name: version, commit: { sha: base } }], latest: version }));
+  t.mock.method(global, "fetch", async () => { throw new Error("unexpected network"); });
+  const output = t.mock.method(console, "log", () => {});
+  const args = [source, "--inventory", "inventory.json"];
+  await run("preview", args, {});
+  assert.equal(JSON.parse(output.mock.calls[0].arguments[0]).version, "1.2.4");
+  for (const command of ["plan", "prepare", "stage", "draft"]) {
+    await assert.rejects(run(command, args, {}), /live inventory/);
+  }
 });
 
 test("create once, update owned drafts and reject duplicates, changed branches and stale candidates", async t => {

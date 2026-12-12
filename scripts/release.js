@@ -150,11 +150,15 @@ function trust(env, modes) {
 async function run(command, args, env = process.env) {
   const api = github(env.GH_TOKEN);
   if (command === "preview") {
-    check(args.length === 1, "Use npm run release:plan -- TARGET_SHA");
-    const plan = calculate(sha(args[0]), await inventory(api));
+    check(args.length === 1 || (args.length === 3 && args[1] === "--inventory"),
+      "Use npm run release:plan -- TARGET_SHA [--inventory FILE]");
+    const target = sha(args[0]);
+    const catalog = args.length === 3 ? JSON.parse(fs.readFileSync(args[2], "utf8")) : await inventory(api);
+    const plan = calculate(target, catalog);
     console.log(JSON.stringify(plan, null, 2));
     return;
   }
+  check(args.length === 0, "Protected jobs require live inventory");
   const id = trust(env, command === "plan" ? ["dry-run", "draft", "stable"] : ["draft", "stable"]);
   await api.fresh(id);
   const plan = calculate(id, await inventory(api));
