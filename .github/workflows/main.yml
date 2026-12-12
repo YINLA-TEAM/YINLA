@@ -1,4 +1,4 @@
-name: Publish Docker image
+name: Verify main and prepare release
 
 on:
   push:
@@ -15,65 +15,3 @@ jobs:
     # Same-commit reusable workflow, resolved by GitHub before checkout.
     # Switch to $/ when actionlint supports it (v1.7.12 rejects that syntax).
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
-
-  publish:
-    name: Publish verified image
-    needs: verify
-    if: >-
-      github.repository == 'YINLA-TEAM/YINLA' &&
-      github.ref == 'refs/heads/main' &&
-      needs.verify.result == 'success'
-    environment: production
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    concurrency:
-      group: docker-publication
-      cancel-in-progress: false
-    steps:
-      - name: Check image receipt
-        env:
-          NAME: ${{ needs.verify.outputs.image_name }}
-          HASH: ${{ needs.verify.outputs.image_hash }}
-        run: |
-          [[ "$NAME" =~ ^image-$GITHUB_SHA-[0-9]+$ ]]
-          [[ "$HASH" =~ ^[a-f0-9]{64}$ ]]
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.verify.outputs.image_name }}
-          path: ${{ runner.temp }}/verified
-          digest-mismatch: error
-      - name: Load that exact image
-        env:
-          HASH: ${{ needs.verify.outputs.image_hash }}
-        run: |
-          cd "$RUNNER_TEMP/verified"
-          printf '%s  image.tar\n' "$HASH" | sha256sum --check
-          docker load --input image.tar
-          revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "yinla:$GITHUB_SHA")
-          [[ "$revision" == "$GITHUB_SHA" ]]
-      - name: Refuse an obsolete revision
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          [[ "$current" == "$GITHUB_SHA" ]]
-      - name: Push the revision and latest alias to Docker Hub
-        env:
-          DOCKER_CONFIG: ${{ runner.temp }}/registry
-          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ "$USERNAME" =~ ^[a-z0-9][a-z0-9_-]+$ ]]
-          mkdir -m 700 "$DOCKER_CONFIG"
-          trap 'docker logout' EXIT
-          printf '%s' "$TOKEN" | docker login --username "$USERNAME" --password-stdin
-          repo="$USERNAME/yinla"
-          tag="$repo:sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          docker tag "yinla:$GITHUB_SHA" "$tag"
-          docker push "$tag" | tee "$RUNNER_TEMP/push.log"
-          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'Rollback reference for %s is %s@%s\n' "$tag" "$repo" "$digest" >> "$GITHUB_STEP_SUMMARY"
-          docker tag "yinla:$GITHUB_SHA" "$repo:latest"
-          docker push "$repo:latest"
