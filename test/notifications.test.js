@@ -181,6 +181,26 @@ test("an invalid or partial feed must not clear alert history", async (t) => {
   assert.equal(f.sent.length, 3);
 });
 
+test("a malformed alert cannot starve later alerts but a channel failure stops the batch", async t => {
+  t.mock.method(console, "warn", () => {});
+  for (const code of [50035, 50013, undefined]) {
+    const f = fixture();
+    const send = f.channel(0).send;
+    const rows = [record("A"), record("B")];
+    f.channel(0).send = message => {
+      if (message.embeds[0].data.description === "A") throw Object.assign(new Error("reject"), { code });
+      return send(message);
+    };
+    await f.push(rows);
+    await f.push(rows);
+    assert.equal(f.sent.length, code === 50035 ? 1 : 0);
+    f.channel(0).send = send;
+    await f.push(rows);
+    assert.deepEqual(f.sent.map(e => e.message.embeds[0].data.description), code === 50035 ? ["B", "A"] : ["A", "B"]);
+    assert.equal(f.rows[0].LastAlertSignatures.length, 2);
+  }
+});
+
 test("only failed alerts are retried and one broken channel cannot block another", async (t) => {
   t.mock.method(console, "warn", () => {});
   const f = fixture(2);
