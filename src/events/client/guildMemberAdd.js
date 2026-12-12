@@ -66,6 +66,10 @@ module.exports = {
       logger.info("此伺服器未設定自動身分組");
     } else {
       try {
+        // The welcome send can outlive the configuration that authorized this role.
+        if (!await welcomeSchema.exists({
+          _id: data._id, Guild: guild.id, Channel: data.Channel, Role: data.Role,
+        })) return;
         const role = guild.roles.cache.get(data.Role);
         if (!require("../../utils/setup").assignable(guild, role)) {
           logger.warn("無法安全指派自動身分組，請檢查設定");

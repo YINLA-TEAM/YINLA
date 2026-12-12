@@ -136,7 +136,10 @@ test("invite uses the current bot and requests only view, send and embeds", asyn
 
 test("legacy oversized welcome content cannot break role assignment or ping other members", async (t) => {
   const model = require("../src/Model/welcome");
-  t.mock.method(model, "findOne", async () => ({ Channel: "C", Msg: "@everyone" + "a".repeat(4096), Role: "R" }));
+  let active = true;
+  const queries = [];
+  t.mock.method(model, "exists", async query => { queries.push(query); return active; });
+  t.mock.method(model, "findOne", async () => ({ _id: "old", Channel: "C", Msg: "@everyone" + "a".repeat(4096), Role: "R" }));
   const sent = [];
   const roles = [];
   const guild = {
@@ -149,7 +152,11 @@ test("legacy oversized welcome content cannot break role assignment or ping othe
   const user = { id: "1", createdTimestamp: Date.now(), displayAvatarURL: () => "https://example.invalid/a" };
   const member = { guild, user, joinedTimestamp: Date.now(), roles: { add: (role) => roles.push(role.id) } };
   await require("../src/events/client/guildMemberAdd").execute(member, { user });
+  guild.channels.cache.get("C").send = async () => { active = false; };
+  await require("../src/events/client/guildMemberAdd").execute(member, { user });
   assert.deepEqual(roles, ["R"]);
+  assert.equal(queries.length, 2);
+  assert.deepEqual(queries[1], { _id: "old", Guild: "A", Channel: "C", Role: "R" });
   assert.equal(sent[0].embeds[0].toJSON().description.length, 4096);
   assert.deepEqual(sent[0].allowedMentions, { users: ["1"], parse: [] });
 });
