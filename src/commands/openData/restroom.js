@@ -57,7 +57,7 @@ function needUpdate(lastUpdate) {
   return !Number.isFinite(diffDays) || diffDays > 15;
 }
 
-function getLocalRestroomData() {
+function getLocalRestroomData(interaction) {
   if (!fs.existsSync(DATA_PATH)) return { lastUpdate: "", records: [] };
   try {
     const raw = fs.readFileSync(DATA_PATH, "utf8");
@@ -65,15 +65,17 @@ function getLocalRestroomData() {
     if (!Array.isArray(parsed?.records)) throw new Error("Invalid cache");
     return parsed;
   } catch (err) {
+    void interaction.client?.sendErrorLog?.(err, interaction);
     console.error("讀取本地公共廁所資料失敗");
     return { lastUpdate: "", records: [] };
   }
 }
 
-async function updateLocalRestroomData() {
+async function updateLocalRestroomData(interaction) {
   try {
     await updateRestroomData();
   } catch (err) {
+    void interaction.client?.sendErrorLog?.(err, interaction);
     console.error("更新本地公共廁所資料失敗");
   }
 }
@@ -122,7 +124,7 @@ module.exports = {
         flags: MessageFlags.Ephemeral,
       });
 
-      let restroomData = getLocalRestroomData();
+      let restroomData = getLocalRestroomData(interaction);
       const isEmpty = (data) => !data.records || data.records.length === 0;
       
       if (
@@ -130,8 +132,8 @@ module.exports = {
         needUpdate(restroomData.lastUpdate) ||
         isEmpty(restroomData)
       ) {
-        await updateLocalRestroomData();
-        restroomData = getLocalRestroomData();
+        await updateLocalRestroomData(interaction);
+        restroomData = getLocalRestroomData(interaction);
       }
 
       if (isEmpty(restroomData)) {
@@ -187,6 +189,7 @@ module.exports = {
         embeds: [restroomEmbed],
       });
     } catch (err) {
+      void interaction.client?.sendErrorLog?.(err, interaction);
       console.error("執行 restroom 指令時發生錯誤");
       return interaction.editReply("執行指令時發生錯誤，請稍後再試。");
     }
@@ -197,7 +200,7 @@ module.exports = {
     const focusedName = focusedOption.name;
     const focusedValue = focusedOption.value;
 
-    const restroomData = getLocalRestroomData();
+    const restroomData = getLocalRestroomData(interaction);
     if (focusedName === "county") {
       if (!restroomData.records || restroomData.records.length === 0) {
         await interaction.respond([{ name: "無法取得資料", value: "error" }]);

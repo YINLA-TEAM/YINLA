@@ -115,7 +115,10 @@ test("error logging discards the entire payload and bounds Discord reports", asy
     else process.env.error_channel = prior;
   });
   t.mock.method(console, "error", (value) => logs.push(value));
-  client.channels = { cache: new Map([["fixture", { send: async (value) => reports.push(value) }]]) };
+  client.channels = { cache: new Map([["fixture", {
+    type: require("discord.js").ChannelType.GuildText, guild: { roles: { everyone: {} } },
+    permissionsFor: () => ({ has: () => false }), send: async (value) => reports.push(value),
+  }]]) };
   require("../src/functions/handlers/handleErrors")(client);
   for (let i = 0; i < 2; i++) await client.sendErrorLog(new Error("private"), { text: "private" }, "private");
   assert.equal(reports.length, 1);

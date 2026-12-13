@@ -13,7 +13,7 @@ module.exports = {
     try {
       data = await welcomeSchema.findOne({ Guild: member.guild.id });
     } catch (err) {
-      return client.sendErrorLog(err, null, "guildMemberAdd (welcomeSchema)");
+      return client.sendErrorLog(err, null, "guildMemberAdd");
     }
     if (!data) return;
 
@@ -59,7 +59,7 @@ module.exports = {
         allowedMentions: { users: [member.user.id], parse: [] },
       });
     } catch (err) {
-      client.sendErrorLog(err, null, "guildMemberAdd (welcomeChannel.send)");
+      client.sendErrorLog(err, null, "guildMemberAdd");
     }
 
     if (!data.Role) {
@@ -83,10 +83,10 @@ module.exports = {
           await data
             .save()
             .catch((e) =>
-              client.sendErrorLog(e, null, "guildMemberAdd (清除失效身分組)")
+              client.sendErrorLog(e, null, "guildMemberAdd")
             );
         } else {
-          client.sendErrorLog(err, null, "guildMemberAdd (roles.add)");
+          client.sendErrorLog(err, null, "guildMemberAdd");
         }
       }
     }

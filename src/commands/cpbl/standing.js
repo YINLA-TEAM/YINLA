@@ -47,7 +47,8 @@ module.exports = {
     let standings;
     try {
       standings = await fetchStandings(year);
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       console.warn("[CPBL] Data unavailable");
       await interaction.editReply("# 🚨：無法取得球隊成績，請稍後再試");
       return;

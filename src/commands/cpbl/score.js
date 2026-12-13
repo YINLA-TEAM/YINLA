@@ -224,7 +224,8 @@ module.exports = {
     let today;
     try {
       today = await fetchTodayGames();
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       console.warn("[CPBL] Data unavailable");
       await interaction.editReply("# 🚨：擷取賽事資料發生錯誤，請稍後再試");
       return;
@@ -241,7 +242,8 @@ module.exports = {
     let records = new Map();
     try {
       records = buildRecordLookup(await fetchStandings(taipeiToday().year));
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       console.warn("[CPBL] Data unavailable");
     }
 
@@ -259,7 +261,8 @@ module.exports = {
           );
           const live = extractLive(detail, g.Visiting.Team.Name, g.Home.Team.Name);
           if (live) liveMap.set(g.GameId, live);
-        } catch {
+        } catch (error) {
+          void interaction.client?.sendErrorLog?.(error, interaction);
           console.warn("[CPBL] Live game detail unavailable");
         }
       })

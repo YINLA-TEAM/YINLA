@@ -13,8 +13,10 @@ function scheduleNotification(client, { name, cronTime, run }) {
     if (controller.signal.aborted || pending) return pending;
     pending = Promise.resolve()
       .then(() => run(controller.signal))
-      .catch(() => {
-        if (!controller.signal.aborted) console.error(`[${name}] Poll failed`);
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error(`[${name}] Poll failed`);
+        void client.sendErrorLog?.(error, null, name);
       })
       .finally(() => { pending = undefined; });
     return pending;
@@ -67,8 +69,10 @@ async function forEachSubscription(client, model, signal, visit, guardFields = [
             if (!result.matchedCount) throw new Error("Subscription changed");
           },
         });
-      } catch {
-        if (!signal.aborted) console.warn("[notifications] Delivery or checkpoint failed");
+      } catch (error) {
+        if (signal.aborted) return;
+        console.warn("[notifications] Delivery or checkpoint failed");
+        void client.sendErrorLog?.(error, { guild, channelId: channel.id }, "delivery");
       }
     }
   }

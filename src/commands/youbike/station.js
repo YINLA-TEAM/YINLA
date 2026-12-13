@@ -5,29 +5,31 @@ const {
   MessageFlags,
 } = require("discord.js");
 
-const fetchYouBikeAreaData = async () => {
+const fetchYouBikeAreaData = async (interaction) => {
   try {
     const res = await request("https://apis.youbike.com.tw/json/area-all.json", {}, 1024 * 1024, 2000);
     return res.json();
   } catch (err) {
+    void interaction.client?.sendErrorLog?.(err, interaction);
     console.warn("取得行政區資料失敗");
     return [];
   }
 };
 
-const fetchYouBikeDistrictData = async () => {
+const fetchYouBikeDistrictData = async (interaction) => {
   try {
     const res = await request(
       "https://apis.youbike.com.tw/json/station-min-yb2.json", {}, 12 * 1024 * 1024, 2000
     );
     return res.json();
   } catch (err) {
+    void interaction.client?.sendErrorLog?.(err, interaction);
     console.warn("取得站點資料失敗");
     return [];
   }
 };
 
-const fetchYouBikeData = async (station_no) => {
+const fetchYouBikeData = async (station_no, interaction) => {
   try {
     const res = await request("https://apis.youbike.com.tw/tw2/parkingInfo", {
       method: "POST",
@@ -36,12 +38,13 @@ const fetchYouBikeData = async (station_no) => {
     });
     return res.json();
   } catch (err) {
+    void interaction.client?.sendErrorLog?.(err, interaction);
     console.warn("取得即時車輛資料失敗");
     return null;
   }
 };
 
-const fetchYouBikeElectricBikeData = async (station_no) => {
+const fetchYouBikeElectricBikeData = async (station_no, interaction) => {
   try {
     const res = await request(
       `https://apis.youbike.com.tw/api/front/bike/lists?station_no=${station_no}`,
@@ -52,6 +55,7 @@ const fetchYouBikeElectricBikeData = async (station_no) => {
     );
     return res.json();
   } catch (err) {
+    void interaction.client?.sendErrorLog?.(err, interaction);
     console.warn("取得即時電動車資料失敗");
     return null;
   }
@@ -59,10 +63,10 @@ const fetchYouBikeElectricBikeData = async (station_no) => {
 
 function catalog(load) {
   let pending, entries, expires = 0;
-  return async () => {
+  return async (interaction) => {
     if (Date.now() < expires) return entries;
     if (!pending) {
-      pending = load().then((items) => {
+      pending = load(interaction).then((items) => {
         if (Array.isArray(items) && items.length) {
           entries = items;
           expires = Date.now() + 300000;
@@ -113,7 +117,7 @@ module.exports = {
 
       if (!/^\d{1,16}$/.test(stationID)) return interaction.editReply("請選擇有效的站點。");
       const [areaList, stationList, youBikeData] = await Promise.all([
-        areas(), stations(), fetchYouBikeData(stationID),
+        areas(interaction), stations(interaction), fetchYouBikeData(stationID, interaction),
       ]);
       if (!youBikeData || !youBikeData.retVal || !youBikeData.retVal.data) {
         return await interaction.editReply({
@@ -189,7 +193,7 @@ module.exports = {
 
         if (stationData.available_spaces_detail?.eyb > 0) {
           try {
-            const eBikeData = await fetchYouBikeElectricBikeData(stationID);
+            const eBikeData = await fetchYouBikeElectricBikeData(stationID, interaction);
             if (!Array.isArray(eBikeData?.retVal) || !eBikeData.retVal.length) throw new Error("No battery data");
             const electricBikeEmbed = new EmbedBuilder()
               .setColor("Green")
@@ -204,6 +208,7 @@ module.exports = {
               );
             youBikeEmbedList.push(electricBikeEmbed);
           } catch (err) {
+            void interaction.client?.sendErrorLog?.(err, interaction);
             console.warn("取得電動車資料時發生錯誤");
           }
         }
@@ -219,6 +224,7 @@ module.exports = {
       if (!youBikeEmbedList.length) return interaction.editReply("目前沒有站點狀態。");
       await interaction.editReply({ embeds: youBikeEmbedList });
     } catch (err) {
+      void interaction.client?.sendErrorLog?.(err, interaction);
       console.warn("執行指令時發生錯誤");
       await interaction.editReply({
         content: "發生錯誤，請稍後再試。",
@@ -234,7 +240,7 @@ module.exports = {
       const focusedName = focusedOption.name;
 
       if (focusedName === "area") {
-        const youBikeAreaData = await areas();
+        const youBikeAreaData = await areas(interaction);
         if (!youBikeAreaData.length) {
           await interaction.respond([
             { name: "行政區資料取得失敗", value: "error" },
@@ -259,7 +265,7 @@ module.exports = {
         );
       } else if (focusedName === "station") {
         const areaID = interaction.options.getString("area");
-        const youBikeDistrictData = await stations();
+        const youBikeDistrictData = await stations(interaction);
         if (!youBikeDistrictData.length) {
           await interaction.respond([
             { name: "站點資料取得失敗", value: "error" },
@@ -287,6 +293,7 @@ module.exports = {
         );
       }
     } catch (err) {
+      void interaction.client?.sendErrorLog?.(err, interaction);
       console.warn("自動補全時發生錯誤");
       await interaction.respond([
         { name: "發生錯誤，請稍後再試", value: "error" },

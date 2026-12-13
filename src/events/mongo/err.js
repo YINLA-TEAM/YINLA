@@ -6,7 +6,8 @@ const logger = new Signale({
 
 module.exports = {
   name: "error",
-  execute() {
+  execute(error, client) {
+    void client.sendErrorLog(error, null, "mongo");
     logger.error("連線錯誤");
   },
 };

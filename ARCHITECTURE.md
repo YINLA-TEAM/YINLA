@@ -27,4 +27,6 @@ Discord 傳送與 MongoDB 寫入無法合併成一筆原子操作。若 Discord 
 
 ## 錯誤與日誌
 
-[錯誤處理](src/functions/handlers/handleErrors.js) 僅記錄允許的來源與 HTTP 狀態或 failure，不序列化例外和互動。Discord 錯誤通知每個 client 至少間隔 30 秒。[指令紀錄](src/events/logs/command.js) 只傳名稱。[使用者回報](src/components/modals/report.js) 含填入的標題與內容，[摘要紀錄](src/services/weatherAlertAiLog.js) 含公開警報及摘要。排程推播與查詢在首段傳送成功後於背景寫入摘要日誌，後續原文與進度寫入不等待日誌。日誌失敗或程序中斷時，該筆日誌可能遺失。專用頻道未設定時會回退到 logs_channel。啟用前審核讀取權與保存期限。
+[指令紀錄](src/events/logs/command.js)與[錯誤處理](src/functions/handlers/handleErrors.js)共用[維運 Embed](src/utils/operationalLogs.js)。分別使用 logs_channel 和 error_channel，同一目的地或無法確認已拒絕 everyone 檢視時停止投遞。維運者仍需逐一查核其他角色與成員。兩者以互動 ID 關聯，僅列呼叫者、伺服器、頻道、已註冊指令、時間和建置資訊。錯誤另列允許的類別、代碼、實際 HTTP 狀態及最多四個已知原始檔的相對位置。排程只帶可用來源及必要的投遞位置。禁止序列化例外、互動、參數、網址、上游回應與翻譯內容。每個 client 依指令、伺服器、頻道與診斷內容合併 30 秒內的重複錯誤，最多保留 256 個鍵。失敗解除抑制，慢速日誌不阻塞指令及排程。
+
+[使用者回報](src/components/modals/report.js) 含填入的標題與內容，[摘要紀錄](src/services/weatherAlertAiLog.js) 含公開警報及摘要。排程推播與查詢在首段傳送成功後於背景寫入摘要日誌，後續原文與進度寫入不等待日誌。日誌失敗或程序中斷時，該筆日誌可能遺失。這兩類另外指定 report_channel、log_channel，未設定時仍會回退到 logs_channel。啟用前審核讀取權與保存期限。

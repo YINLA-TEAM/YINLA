@@ -21,7 +21,8 @@ module.exports = {
     let feed;
     try {
       feed = parseWeatherAlerts(await fetchWeatherAlerts());
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       return send({
         embeds: [
           new EmbedBuilder().setColor("Red").setTitle("發生錯誤")
@@ -41,7 +42,8 @@ module.exports = {
         const weatherAlertChannelSchema = require("../../Model/weatherAlertChannel");
         const subscription = await weatherAlertChannelSchema.findOne({ Guild: interaction.guild.id });
         enabled = subscription?.AiSummaryEnabled === true;
-      } catch {
+      } catch (error) {
+        void interaction.client?.sendErrorLog?.(error, interaction);
         console.warn("[weather] Settings unavailable, using official alerts");
       }
     }
