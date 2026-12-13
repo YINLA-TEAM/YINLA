@@ -721,3 +721,30 @@ test("daily notifications retry failed sends, skip stale data and survive a work
   assert.equal(saved.size, 2);
   assert.equal(attempts, 3);
 });
+
+test("earthquake queries render the selected feed through the full command", async t => {
+  const command = require("../src/commands/cwa/eq");
+  const calls = [];
+  t.mock.method(axios, "get", async (url, options) => {
+    assert.equal(options.maxRedirects, 0);
+    assert.ok(options.signal instanceof AbortSignal);
+    calls.push(new URL(url).pathname.split("/").at(-1));
+    return { data: { records: { Earthquake: [earthquake(url.endsWith("E-A0015-001") ? 115001 : 115000)] } } };
+  });
+  for (const [choice, dataset, image] of [
+    ["有編號", "E-A0015-001", "EC0102030441001_H.png"],
+    ["無編號", "E-A0016-001", "ECL2026010203040541_H.png"],
+  ]) {
+    let reply;
+    await command.execute({
+      options: { getString: () => choice },
+      deferReply: async options => assert.equal(options.flags, MessageFlags.Ephemeral),
+      editReply: async message => { reply = JSON.parse(JSON.stringify(message)); },
+    });
+    assert.equal(calls.at(-1), dataset);
+    assert.equal(reply.embeds[0].description, "測試官方完整內容");
+    assert.ok(reply.embeds[0].image.url.endsWith(image));
+    assert.equal(reply.components[0].components.length, 2);
+    assert.deepEqual(reply.allowedMentions.parse, []);
+  }
+});

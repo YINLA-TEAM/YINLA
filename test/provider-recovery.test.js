@@ -76,3 +76,53 @@ test("Metro rejects partial, ambiguous and incomplete current route data", () =>
     assert.throws(() => metro.parseStatus(html));
   }
 });
+
+test("weekly CPC retries an unconfirmed destination after restart without resending successes", async t => {
+  const model = require("../src/Model/cpcChannel");
+  const event = require("../src/events/guild/new_cpcPrice");
+  const { ChannelType } = require("discord.js");
+  const rows = ["a", "b"].map(id => ({ _id: id, Guild: id, Channel: id }));
+  const sent = [];
+  t.mock.method(model, "find", () => ({
+    maxTimeMS: () => ({ lean: async () => structuredClone(rows) }),
+  }));
+  t.mock.method(model, "exists", async filter => rows.some(row => row._id === filter._id));
+  t.mock.method(model, "updateOne", async (filter, { $set }) => {
+    Object.assign(rows.find(row => row._id === filter._id), $set);
+    return { matchedCount: 1 };
+  });
+  let data = "<html>";
+  t.mock.method(axios, "get", async () => ({ data }));
+  function start(failing) {
+    const cache = new Map();
+    for (const { Guild: id } of rows) {
+      const channel = {
+        id, guildId: id, type: ChannelType.GuildText,
+        async send(message) {
+          if (id === failing) throw new Error("test only");
+          sent.push([id, JSON.parse(JSON.stringify(message))]);
+        },
+      };
+      cache.set(id, { id, channels: { cache: new Map([[id, channel]]) } });
+    }
+    const job = event.execute({ guilds: { cache } });
+    t.after(() => job.stop());
+    return job;
+  }
+  const first = start("b");
+  await first.tick();
+  assert.deepEqual(sent, []);
+  data = prices;
+  await Promise.all([first.tick(), first.tick()]);
+  await first.stop();
+  assert.deepEqual(rows.map(r => r.priceUpdateDate), ["12月14日", undefined]);
+  const restart = start();
+  await restart.tick();
+  await restart.tick();
+  assert.deepEqual(sent.map(([id]) => id), ["a", "b"]);
+  assert.deepEqual(rows.map(r => r.priceUpdateDate), ["12月14日", "12月14日"]);
+  for (const [, message] of sent) {
+    assert.match(JSON.stringify(message.components), /31\.2/);
+    assert.deepEqual(message.allowedMentions.parse, []);
+  }
+});

@@ -173,3 +173,37 @@ test("CWA schedules remain idle without a key", (t) => {
   }
   assert.equal(client.jobs.size, 0);
 });
+
+test("weather assistant routes all registered city choices to private forecast embeds", async t => {
+  const command = require("../src/commands/cwa/weather_tool");
+  const previous = process.env;
+  process.env = { cwa_key: "fixture&key" };
+  t.after(() => { process.env = previous; });
+  const choices = command.data.toJSON().options[0].choices;
+  assert.equal(choices.length, 22);
+  const calls = [];
+  // Synthetic contract only. A live, authenticated JSON response is a separate release check.
+  t.mock.method(api, "get", async url => {
+    const { pathname, searchParams } = new URL(url);
+    calls.push(pathname);
+    assert.equal(searchParams.get("Authorization"), "fixture&key");
+    assert.equal(searchParams.get("format"), "JSON");
+    const Location = {
+      LocationName: choices[calls.length - 1].name,
+      WeatherElement: { ElementValue: { WeatherDescription: ["測試甲", "測試乙"] } },
+    };
+    return { data: { cwaopendata: { Dataset: { Locations: { Location } } } } };
+  });
+  for (const { name, value } of choices) {
+    const input = fixture({ city: value });
+    let flags;
+    input.deferReply = async options => { flags = options.flags; };
+    await command.execute(input);
+    assert.equal(flags, require("discord.js").MessageFlags.Ephemeral);
+    assert.equal(calls.at(-1), "/fileapi/v1/opendataapi/F-C0032-" + value);
+    const embed = input.replies[0].embeds[0].toJSON();
+    assert.equal(embed.title, name);
+    assert.equal(embed.description, "測試甲\n\n測試乙");
+  }
+  assert.equal(new Set(calls).size, 22);
+});
