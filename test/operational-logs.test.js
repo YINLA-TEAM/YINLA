@@ -166,3 +166,20 @@ test("subscriber failures identify distinct destinations without message content
   assert.match(text, /50013/);
   assert.doesNotMatch(text, /secret/);
 });
+
+test("two earthquake feeds failing at the same destination remain distinct", async t => {
+  const { client, errors } = fixture(t);
+  const { deliverLatest } = require("../src/services/notificationJob");
+  const row = { Guild: "2".repeat(18), Channel: "3".repeat(18) };
+  const channel = { id: row.Channel, guildId: row.Guild, type: ChannelType.GuildText,
+    send: async () => { throw Object.assign(new Error("secret"), { code: 50013 }); } };
+  const guild = { id: row.Guild, channels: { cache: new Map([[row.Channel, channel]]) } };
+  client.guilds = { cache: new Map([[row.Guild, guild]]) };
+  const model = { find: () => ({ maxTimeMS: () => ({ lean: () => [row] }) }), exists: async () => true };
+  for (const key of ["E_LastReportContent", "S_LastReportContent", "S_LastReportContent"]) {
+    await deliverLatest(client, model, new AbortController().signal, key, "secret", {});
+  }
+  assert.equal(errors.length, 2);
+  assert.match(JSON.stringify(errors[0]), /E-A0015-001/);
+  assert.match(JSON.stringify(errors[1]), /E-A0016-001/);
+});

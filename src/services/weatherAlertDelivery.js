@@ -84,7 +84,7 @@ async function pushWeatherAlerts(client, model, signal, rows, options) {
         console.warn("[weather] Alert payload rejected, leaving it unconfirmed");
       }
     }
-  }, ["AiSummaryEnabled", "DeliveryVersion"]);
+  }, ["AiSummaryEnabled", "DeliveryVersion"], "WEAA");
 }
 
 module.exports = { pushWeatherAlerts, weatherDelivery };

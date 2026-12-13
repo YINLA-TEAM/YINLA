@@ -39,7 +39,7 @@ function scheduleNotification(client, { name, cronTime, run }) {
 }
 
 // Use the guild-scoped cache. Never resolve an arbitrary channel globally.
-async function forEachSubscription(client, model, signal, visit, guardFields = []) {
+async function forEachSubscription(client, model, signal, visit, guardFields = [], source = "delivery") {
   const rows = await model.find({}).maxTimeMS(5000).lean();
   const seen = new Set();
   const queue = rows.values();
@@ -72,19 +72,25 @@ async function forEachSubscription(client, model, signal, visit, guardFields = [
       } catch (error) {
         if (signal.aborted) return;
         console.warn("[notifications] Delivery or checkpoint failed");
-        void client.sendErrorLog?.(error, { guild, channelId: channel.id }, "delivery");
+        void client.sendErrorLog?.(error, { guild, channelId: channel.id }, source);
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(rows.length, 4) }, work));
 }
 
+const feeds = new Map([
+  ["priceUpdateDate", "CPC_P"],
+  ["E_LastReportContent", "E-A0015-001"],
+  ["S_LastReportContent", "E-A0016-001"],
+]);
+
 async function deliverLatest(client, model, signal, field, value, message) {
   await forEachSubscription(client, model, signal, async (row, target) => {
     if (row[field] === value) return;
     await target.send(message);
     await target.save({ [field]: value });
-  });
+  }, [], feeds.get(field));
 }
 
 module.exports = { scheduleNotification, forEachSubscription, deliverLatest };
