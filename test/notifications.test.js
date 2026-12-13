@@ -662,3 +662,62 @@ test("weather cache shares a generation, rotates by model and ignores unsafe ent
   assert.equal((await getOrCreateWeatherAlertSummary(alert)).summary, null);
   assert.equal(calls, 2);
 });
+
+test("daily notifications retry failed sends, skip stale data and survive a worker restart", async t => {
+  const { connection } = require("mongoose");
+  const daily = require("../src/events/guild/new_leetcode_daily");
+  const previous = process.env;
+  const env = { leetcode_channel: "qa" };
+  process.env = env;
+  t.after(() => { process.env = previous; });
+  const saved = new Map();
+  t.mock.method(connection, "collection", name => {
+    assert.equal(name, "leetcodeDeliveries");
+    return {
+      async findOne({ _id }) { return saved.get(_id); },
+      async updateOne({ _id }, { $set }, options) {
+        assert.equal(options.upsert, true);
+        saved.set(_id, $set);
+      },
+    };
+  });
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
+  let date = "2020-01-01";
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    questionLink: "https://leetcode.com/problems/test/", questionTitle: "QA", date,
+    question: "test content", questionFrontendId: "1",
+  }));
+  let fail = true;
+  let attempts = 0;
+  const send = async message => {
+    attempts++;
+    if (fail) throw new Error("synthetic");
+    assert.ok(JSON.stringify(message).includes(today));
+    assert.deepEqual(message.allowedMentions.parse, []);
+  };
+  function start() {
+    const client = { channels: { cache: new Map([["qa", { send }], ["other", { send }]]) } };
+    const job = daily.execute(client);
+    t.after(() => job.stop());
+    return job;
+  }
+  const first = start();
+  await first.tick();
+  assert.equal(attempts, 0);
+  date = today;
+  await first.tick();
+  assert.equal(saved.size, 0);
+  fail = false;
+  await first.tick();
+  await first.tick();
+  await first.stop();
+  const restarted = start();
+  await restarted.tick();
+  assert.equal(attempts, 2);
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.deepEqual(saved.get("qa"), { date: today });
+  env.leetcode_channel = "other";
+  await restarted.tick();
+  assert.equal(saved.size, 2);
+  assert.equal(attempts, 3);
+});

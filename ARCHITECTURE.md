@@ -23,6 +23,8 @@ SIGINT、SIGTERM 或啟動失敗共用一次關機流程。停止接受新事件
 
 [警特報](src/services/weatherAlertDelivery.js) 依官方原文分段，首段固定預留摘要空間，後續分段不受摘要可用性影響。每段送達後，排程在該訂閱的 MongoDB 文件中依警報簽章記錄下一段索引（`AlertSegments`），寫入成功才送下一段。重啟時從已儲存的進度續傳。最後一段送達後，同一次寫入會移除分段進度並更新 `LastAlertSignatures`。只有完整來源清單才能清除已消失的警報。舊文件缺少分段欄位時沿用既有完成簽章。重新設定會清空兩者並更換 `DeliveryVersion`，即使頻道相同也能阻擋舊排程回寫。
 
+[LeetCode 每日題目](src/events/guild/new_leetcode_daily.js)只在設定頻道時啟用。確認題目日期為臺灣當天後才傳送，成功後在獨立的 `leetcodeDeliveries` 集合依頻道 ID 記錄最近成功日期。維持單一排程程序，不改動既有訂閱。
+
 Discord 傳送與 MongoDB 寫入無法合併成一筆原子操作。若 Discord 已收件，但程序在進度寫入前中斷或寫入失敗，重試時可能重送該段。
 
 ## 錯誤與日誌

@@ -1,3 +1,4 @@
+const { connection } = require("mongoose");
 const { request } = require("../../utils/http");
 const { scheduleNotification } = require("../../services/notificationJob");
 const {
@@ -43,16 +44,18 @@ module.exports = {
     return scheduleNotification(client, {
       name: "LEECD", cronTime: "10 8 * * *",
       async run(signal) {
-        const today = new Date().toLocaleDateString("zh-TW", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        });
-        const leetcode_channel = client.channels.cache.get(
-          process.env.leetcode_channel
-        );
+        const channelId = process.env.leetcode_channel;
+        const leetcode_channel = client.channels.cache.get(channelId);
         if (!leetcode_channel) return;
+        const date = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
+        const today = date.replaceAll("-", "/");
+        const receipts = connection.collection("leetcodeDeliveries");
+        const destination = { _id: channelId };
+        const last = await receipts.findOne(destination, { maxTimeMS: 5000 });
+        if (last?.date === date) return;
+
         const data = await fetchLeetCodeDaily(signal);
+        if (data.date !== date) throw new Error("Unexpected LeetCode date");
 
         const leetcode_logo = new ThumbnailBuilder().setURL(
           "https://upload.wikimedia.org/wikipedia/commons/1/19/LeetCode_logo_black.png"
@@ -108,6 +111,8 @@ module.exports = {
           flags: [MessageFlags.IsComponentsV2, MessageFlags.SuppressNotifications],
           allowedMentions: { parse: [] },
         });
+        // Finish the acknowledgement even if shutdown started during the send.
+        await receipts.updateOne(destination, { $set: { date } }, { upsert: true });
       },
     });
   },
