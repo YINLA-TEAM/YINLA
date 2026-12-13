@@ -12,6 +12,7 @@ const files = new Set([
   "types/cpblFetch.js", "types/cpblStats.js", "runtime.js",
 ]);
 const codes = new Set([
+  "CWA_KEY_MISSING", "CWA_REDIRECT", "CWA_FORECAST",
   "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENOTFOUND", "ETIMEDOUT", "ECONNABORTED",
   "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
   "ERR_BAD_REQUEST", "ERR_BAD_RESPONSE", "ERR_CANCELED", "EACCES", "EROFS", "ENOSPC",

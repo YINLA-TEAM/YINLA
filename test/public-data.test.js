@@ -180,7 +180,10 @@ test("weather assistant routes all registered city choices to private forecast e
   process.env = { cwa_key: "fixture&key" };
   t.after(() => { process.env = previous; });
   const choices = command.data.toJSON().options[0].choices;
-  assert.equal(choices.length, 22);
+  const names = "台北市 新北市 基隆市 花蓮縣 宜蘭縣 金門縣 澎湖縣 台南市 高雄市 嘉義縣 嘉義市 " +
+    "苗栗縣 台中市 桃園市 新竹縣 新竹市 屏東縣 南投縣 臺東縣 彰化縣 雲林縣 連江縣";
+  assert.deepEqual(choices.map(({ name, value }) => [name, value]),
+    names.split(" ").map((name, index) => [name, String(index + 9).padStart(3, "0")]));
   const calls = [];
   // Synthetic contract only. A live, authenticated JSON response is a separate release check.
   t.mock.method(api, "get", async url => {
@@ -192,7 +195,7 @@ test("weather assistant routes all registered city choices to private forecast e
       LocationName: choices[calls.length - 1].name,
       WeatherElement: { ElementValue: { WeatherDescription: ["測試甲", "測試乙"] } },
     };
-    return { data: { cwaopendata: { Dataset: { Locations: { Location } } } } };
+    return { status: 200, data: { cwaopendata: { Dataset: { Locations: { Location } } } } };
   });
   for (const { name, value } of choices) {
     const input = fixture({ city: value });
@@ -206,4 +209,113 @@ test("weather assistant routes all registered city choices to private forecast e
     assert.equal(embed.description, "測試甲\n\n測試乙");
   }
   assert.equal(new Set(calls).size, 22);
+});
+
+const forecastFile = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/Forecast/F-C0032-009.json";
+
+function forecastResponse(WeatherDescription = ["甲", "乙", "丙"]) {
+  const Location = {
+    LocationName: "臺北市",
+    WeatherElement: { ElementValue: { WeatherDescription } },
+  };
+  return { cwaopendata: { Dataset: { Locations: { Location } } } };
+}
+
+function weatherAdapter(t, respond) {
+  const previous = process.env;
+  const adapter = api.defaults.adapter;
+  process.env = { cwa_key: "fixture&key" };
+  t.after(() => {
+    process.env = previous;
+    api.defaults.adapter = adapter;
+  });
+  const calls = [];
+  api.defaults.adapter = async config => {
+    calls.push(config);
+    assert.equal(config.maxRedirects, 0);
+    const response = respond(calls.length);
+    if (!config.validateStatus(response.status)) {
+      throw Object.assign(new Error("provider secret"), { response, config });
+    }
+    return response;
+  };
+  return calls;
+}
+
+test("weather assistant follows the exact CWA 302 once without forwarding authorization", async t => {
+  const calls = weatherAdapter(t, n => n === 1
+    ? { status: 302, headers: { location: forecastFile } }
+    : { status: 200, headers: { "content-type": "binary/octet-stream" }, data: JSON.stringify(forecastResponse()) });
+  const input = fixture({ city: "009" });
+  await require("../src/commands/cwa/weather_tool").execute(input);
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(api.getUri(calls[0])).searchParams.get("Authorization"), "fixture&key");
+  assert.equal(api.getUri(calls[1]), forecastFile);
+  assert.doesNotMatch(JSON.stringify(calls[1].headers), /authorization|fixture/i);
+  const embed = input.replies[0].embeds[0].toJSON();
+  assert.equal(embed.title, "臺北市");
+  assert.equal(embed.description, "甲\n\n乙\n\n丙");
+});
+
+test("weather assistant rejects missing credentials, off-target redirects and redirect chains", async t => {
+  const command = require("../src/commands/cwa/weather_tool");
+  let location;
+  const calls = weatherAdapter(t, () => ({ status: 302, headers: { location } }));
+  const run = () => command.execute(fixture({ city: "009" }));
+  process.env.cwa_key = "  ";
+  await assert.rejects(run(), { code: "CWA_KEY_MISSING" });
+  assert.equal(calls.length, 0);
+  process.env.cwa_key = "fixture";
+  for (location of [undefined, forecastFile.replace("https:", "http:"), forecastFile + "?secret",
+    forecastFile.replace("009", "010"), forecastFile.replace("amazonaws.com", "amazonaws.com.example.invalid")]) {
+    const before = calls.length;
+    await assert.rejects(run(), { code: "CWA_REDIRECT", status: 302 });
+    assert.equal(calls.length, before + 1);
+  }
+  location = forecastFile;
+  const before = calls.length;
+  await assert.rejects(run());
+  assert.equal(calls.length, before + 2);
+});
+
+test("weather assistant rejects incomplete, mismatched and unrenderable forecast data", async t => {
+  let data;
+  weatherAdapter(t, () => ({ status: 200, data }));
+  const wrong = forecastResponse();
+  wrong.cwaopendata.Dataset.Locations.Location.LocationName = "嘉義市";
+  const missing = forecastResponse();
+  delete missing.cwaopendata.Dataset.Locations.Location.WeatherElement.ElementValue;
+  const multiple = forecastResponse();
+  const locations = multiple.cwaopendata.Dataset.Locations;
+  locations.Location = [locations.Location, locations.Location];
+  for (data of [null, "<html>secret</html>", {}, wrong, missing, multiple,
+    ...[[], "text", [null], ["甲", "  "], [{}], ["x".repeat(4097)]].map(forecastResponse)]) {
+    const input = fixture({ city: "009" });
+    await assert.rejects(require("../src/commands/cwa/weather_tool").execute(input),
+      { code: "CWA_FORECAST", status: 200 });
+    assert.deepEqual(input.replies, []);
+  }
+});
+
+test("weather authorization failure edits the deferred reply and logs only safe diagnostics", async t => {
+  const calls = weatherAdapter(t, () => ({ status: 403, data: "response secret" }));
+  const command = require("../src/commands/cwa/weather_tool");
+  const logs = [];
+  const client = {
+    commands: new Map([["weather_tool", command]]),
+    sendErrorLog: error => logs.push(require("../src/utils/operationalLogs").diagnostics(error, "interactionCreate")),
+  };
+  const item = Object.assign(fixture({ city: "009" }), {
+    commandName: "weather_tool", isChatInputCommand: () => true, isAutocomplete: () => false,
+    async deferReply(options) {
+      assert.equal(options.flags, require("discord.js").MessageFlags.Ephemeral);
+      this.deferred = true;
+    },
+  });
+  await require("../src/events/client/interactionCreate").execute(item, client);
+  assert.equal(calls.length, 1);
+  assert.equal(logs[0].http, "403");
+  assert.equal(item.replies.length, 1);
+  assert.match(item.replies[0].content, /發生錯誤/);
+  assert.doesNotMatch(JSON.stringify([item.replies, logs]), /fixture|secret|https:|Authorization/i);
 });
