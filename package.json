@@ -1,6 +1,6 @@
 {
   "name": "yinla",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "description": "YINLA Discord bot for Taiwan weather, safety alerts and public information",
   "main": "src/index.js",
   "scripts": {
