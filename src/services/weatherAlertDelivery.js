@@ -1,6 +1,7 @@
 const { RESTJSONErrorCodes } = require("discord.js");
 const summaryCache = require("./weatherAlertSummaryCache");
-const { isValidSummary } = require("./weatherAlertSummary");
+const { WeatherAiError } = require("./weatherAlertAiError");
+const { AI_TIMEOUT_MS, isValidSummary } = require("./weatherAlertSummary");
 const { logWeatherAlertAiSummary } = require("./weatherAlertAiLog");
 const { buildWeatherAlertMessages, parseWeatherAlerts } = require("../utils/weatherAlert");
 const { forEachSubscription } = require("./notificationJob");
@@ -9,18 +10,42 @@ const { forEachSubscription } = require("./notificationJob");
 function weatherDelivery(client, source, {
   summarize = summaryCache.getOrCreateWeatherAlertSummary,
   log = logWeatherAlertAiSummary,
+  deadline,
 } = {}) {
   const requests = new Map();
   const logged = new Set();
+  const errorSource = source === "/weather_alert" ? "weather_alert_ai" : "WEAA_AI";
+  function report(error) {
+    const safe = error instanceof WeatherAiError ? error : new WeatherAiError("AI_PROVIDER");
+    console.warn("[weather]", safe.code, safe.status ?? "—");
+    void Promise.resolve().then(() => client?.sendErrorLog?.(safe, null, errorSource))
+      .catch(() => console.warn("[weather] AI error log failed"));
+  }
+
+  // Bound the entire batch, including disk I/O and providers that ignore cancellation.
+  let expired;
+  async function requestSummary(alert) {
+    deadline ??= AbortSignal.timeout(AI_TIMEOUT_MS);
+    if (deadline.aborted) return null;
+    expired ??= new Promise((resolve) => {
+      deadline.addEventListener("abort", () => resolve(null), { once: true });
+    });
+    try {
+      const result = await Promise.race([summarize(alert, deadline), expired]);
+      if (deadline.aborted) throw new WeatherAiError("AI_TIMEOUT");
+      if (result?.failure) report(result.failure);
+      return result;
+    } catch (error) {
+      report(error);
+      return null;
+    }
+  }
+
   return async function deliver(alert, enabled, send, start = 0) {
     // The optional summary belongs only to the first segment.
     enabled = enabled && start === 0;
     if (enabled && !requests.has(alert)) {
-      const request = Promise.resolve().then(() => summarize(alert)).catch(() => {
-        console.warn("[weather] AI unavailable, using official alert");
-        return null;
-      });
-      requests.set(alert, request);
+      requests.set(alert, requestSummary(alert));
     }
     const result = enabled ? await requests.get(alert) : null;
     const summary = isValidSummary(result?.summary) ? result.summary : null;

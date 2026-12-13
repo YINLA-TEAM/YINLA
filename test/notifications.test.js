@@ -468,7 +468,8 @@ test("LiteLLM requests reject unsafe origins, redirects, malformed and incomplet
   assert.equal(options.url, "https://example.invalid/v1/chat/completions");
   assert.deepEqual(JSON.parse(options.body.messages.at(-1).content), alert);
   assert.equal(options.config.maxRedirects, 0);
-  assert.equal(options.config.timeout, 8000);
+  assert.equal(options.config.timeout, 20000);
+  assert.equal(options.body.max_tokens, 4096);
   assert.ok(options.config.signal instanceof AbortSignal);
   for (const choice of [{}, { message: { content: "x" }, finish_reason: "length" }, { message: { content: "x".repeat(101) } }]) {
     await assert.rejects(summarizeWeatherAlert(alert, async () => ({ data: { choices: [choice] } })));

@@ -1,6 +1,7 @@
 const { resolve, sep } = require("node:path");
 const { ChannelType, DiscordAPIError, EmbedBuilder, PermissionFlagsBits } = require("discord.js");
 const { buildVersion } = require("./buildVersion");
+const { WeatherAiError } = require("../services/weatherAlertAiError");
 const registry = require("../registry.json");
 
 const root = resolve(__dirname, "..") + sep;
@@ -21,7 +22,7 @@ const codes = new Set([
 const translationKinds = new Set(["invalid", "limited", "blocked", "timeout", "busy", "unavailable"]);
 const types = new Set(["AxiosError", "DiscordAPIError", "MongoServerError", "MongoNetworkError",
   "MongoServerSelectionError", "AbortError", "TimeoutError", "SyntaxError", "TypeError", "RangeError"]);
-const sources = new Set(["interactionCreate", "guildMemberAdd", "clientReady", "error", "gateway",
+const sources = new Set(["WEAA_AI", "weather_alert_ai", "interactionCreate", "guildMemberAdd", "clientReady", "error", "gateway",
   "CPC_P", "E-A0015-001", "E-A0016-001", "WEAA", "RESTR", "LEECD", "delivery", "mongo"]);
 
 function frames(error) {
@@ -41,6 +42,12 @@ function frames(error) {
 }
 
 function diagnostics(error, source) {
+  if (error instanceof WeatherAiError) {
+    return {
+      source: sources.has(source) ? source : "event",
+      type: "WeatherAiError", code: error.code, http: String(error.status ?? "—"), frames: [],
+    };
+  }
   const kind = translationKinds.has(error?.kind) ? error.kind : undefined;
   const name = error instanceof DiscordAPIError ? "DiscordAPIError" : error?.name;
   const status = error?.status ?? error?.response?.status;
