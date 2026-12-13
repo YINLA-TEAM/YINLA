@@ -1,5 +1,5 @@
 const { resolve, sep } = require("node:path");
-const { ChannelType, EmbedBuilder, PermissionFlagsBits } = require("discord.js");
+const { ChannelType, DiscordAPIError, EmbedBuilder, PermissionFlagsBits } = require("discord.js");
 const { buildVersion } = require("./buildVersion");
 const registry = require("../registry.json");
 
@@ -41,11 +41,12 @@ function frames(error) {
 
 function diagnostics(error, source) {
   const kind = translationKinds.has(error?.kind) ? error.kind : undefined;
+  const name = error instanceof DiscordAPIError ? "DiscordAPIError" : error?.name;
   const status = error?.status ?? error?.response?.status;
   const code = [error?.code, error?.cause?.code].find(value => codes.has(value));
   return {
     source: sources.has(source) ? source : "event",
-    type: kind ? "TranslationError" : types.has(error?.name) ? error.name : "Error",
+    type: kind ? "TranslationError" : types.has(name) ? name : "Error",
     code: String(kind ?? code ?? "—"),
     http: Number.isInteger(status) && status >= 100 && status < 600 ? String(status) : "—",
     frames: frames(error),

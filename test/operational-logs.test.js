@@ -2,7 +2,7 @@ const { EventEmitter } = require("node:events");
 const { resolve } = require("node:path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { ChannelType, PermissionFlagsBits } = require("discord.js");
+const { ChannelType, DiscordAPIError, PermissionFlagsBits } = require("discord.js");
 const setup = require("../src/functions/handlers/handleErrors");
 const command = require("../src/events/logs/command");
 const router = require("../src/events/client/interactionCreate");
@@ -61,6 +61,18 @@ test("private operational embeds share IDs, revision and timestamp but exclude a
   }
   assert.doesNotMatch(JSON.stringify([logs, errors, local]), /@everyone|secret|https:|\/Users|\/home/);
   assert.doesNotMatch(JSON.stringify(local), /1111111|2222222|3333333|測試/);
+});
+
+test("Discord REST errors retain their class without copying their dynamic name or request", async t => {
+  const { client, item, errors, local } = fixture(t);
+  const error = new DiscordAPIError({ message: "secret" }, 50013, 403, "POST",
+    "https://example.invalid/secret", { body: { content: "secret" } });
+  await client.sendErrorLog(error, item);
+  const fields = Object.fromEntries(errors[0].embeds[0].fields.map(({ name, value }) => [name, value]));
+  assert.equal(fields.Error, "DiscordAPIError");
+  assert.equal(fields.Code, "50013");
+  assert.equal(fields.HTTP, "403");
+  assert.doesNotMatch(JSON.stringify([errors, local]), /secret|example\.invalid|DiscordAPIError\[/);
 });
 
 test("the cooldown groups repeats only, ignores unsafe diagnostics, and recovers after a failed send", async t => {
