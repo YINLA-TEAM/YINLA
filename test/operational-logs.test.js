@@ -151,13 +151,40 @@ test("a stalled error destination does not hold a failed command open", { timeou
   assert.equal(replies, 1);
 });
 
-test("no delivery to a shared destination or through an error fallback", async t => {
-  const { client, item, logs } = fixture(t);
+test("restricted command logs receive errors when the error destination is unset or shared", async t => {
+  const { client, item, logs, errors, local } = fixture(t);
   delete process.env.error_channel;
-  await client.sendErrorLog(new Error(), item);
+  await client.sendErrorLog(new Error("secret"), item);
+  assert.equal(logs.length, 1);
   process.env.error_channel = process.env.logs_channel;
-  await client.sendErrorLog(new SyntaxError(), item);
+  await command.execute(item, client);
+  await client.sendErrorLog(new SyntaxError("secret"), item);
+  assert.deepEqual(logs.map(p => p.embeds[0].title), ["⚠️ | Error Logs", "📜 | Command Logs", "⚠️ | Error Logs"]);
+  assert.ok(logs.every(p => !p.allowedMentions.parse.length && JSON.stringify(p).includes(item.id)));
+  assert.doesNotMatch(JSON.stringify([logs, errors, local]), /secret/);
+  assert.equal(errors.length, 0);
+});
+
+test("unsafe destinations warn locally without rerouting and can recover immediately", async t => {
+  const { client, item, logs, errors, local } = fixture(t);
+  const report = () => client.sendErrorLog(new Error("secret"), item);
+  const channel = client.channels.cache.get("errors");
+  channel.permissionsFor = () => ({ has: () => true });
+  await report();
+  assert.equal(errors.length, 0);
   assert.equal(logs.length, 0);
+  process.env.error_channel = process.env.logs_channel;
+  const shared = client.channels.cache.get("commands");
+  const restricted = shared.permissionsFor;
+  shared.permissionsFor = () => null;
+  await command.execute(item, client);
+  await report();
+  assert.equal(local.filter(args => args[0].includes("unavailable or unrestricted")).length, 3);
+  assert.equal(logs.length, 0);
+  shared.permissionsFor = restricted;
+  await report();
+  assert.equal(logs.length, 1);
+  assert.doesNotMatch(JSON.stringify(local), /secret/);
 });
 
 test("subscriber failures identify distinct destinations without message content", async t => {

@@ -7,8 +7,6 @@ module.exports = (client) => {
       const ctx = context(client, interaction);
       const info = diagnostics(error, source ?? (interaction ? "interactionCreate" : undefined));
       console.error("[YINLA]", info.source, info.type, info.code, info.http);
-      if (!process.env.error_channel) return;
-
       const key = JSON.stringify([ctx.command, ctx.guild, ctx.channel, info]);
       const now = Date.now();
       if (recent.get(key) > now) return;

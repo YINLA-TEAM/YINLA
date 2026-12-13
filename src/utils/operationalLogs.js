@@ -102,8 +102,8 @@ function embedFor(ctx, error) {
 }
 
 async function deliver(client, ctx, error) {
-  const channelId = error ? process.env.error_channel : process.env.logs_channel;
-  if (!channelId || process.env.error_channel === process.env.logs_channel) return false;
+  const channelId = (error && process.env.error_channel) || process.env.logs_channel;
+  if (!channelId) return false;
   try {
     const channel = client.channels.cache.get(channelId);
     const everyone = channel?.guild?.roles?.everyone;
