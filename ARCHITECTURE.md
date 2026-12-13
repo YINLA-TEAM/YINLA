@@ -27,4 +27,4 @@ Discord 傳送與 MongoDB 寫入無法合併成一筆原子操作。若 Discord 
 
 ## 錯誤與日誌
 
-[錯誤處理](src/functions/handlers/handleErrors.js) 僅記錄允許的來源與 HTTP 狀態或 failure，不序列化例外和互動。Discord 錯誤通知每個 client 至少間隔 30 秒。[指令紀錄](src/events/logs/command.js) 只傳名稱。[使用者回報](src/components/modals/report.js) 含填入的標題與內容，[摘要紀錄](src/services/weatherAlertAiLog.js) 含公開警報及摘要。專用頻道未設定時會回退到 logs_channel。啟用前審核讀取權與保存期限。
+[錯誤處理](src/functions/handlers/handleErrors.js) 僅記錄允許的來源與 HTTP 狀態或 failure，不序列化例外和互動。Discord 錯誤通知每個 client 至少間隔 30 秒。[指令紀錄](src/events/logs/command.js) 只傳名稱。[使用者回報](src/components/modals/report.js) 含填入的標題與內容，[摘要紀錄](src/services/weatherAlertAiLog.js) 含公開警報及摘要。排程推播與查詢在首段傳送成功後於背景寫入摘要日誌，後續原文與進度寫入不等待日誌。日誌失敗或程序中斷時，該筆日誌可能遺失。專用頻道未設定時會回退到 logs_channel。啟用前審核讀取權與保存期限。

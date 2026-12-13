@@ -1,5 +1,5 @@
 const { RESTJSONErrorCodes } = require("discord.js");
-const { getOrCreateWeatherAlertSummary } = require("./weatherAlertSummaryCache");
+const summaryCache = require("./weatherAlertSummaryCache");
 const { isValidSummary } = require("./weatherAlertSummary");
 const { logWeatherAlertAiSummary } = require("./weatherAlertAiLog");
 const { buildWeatherAlertMessages, parseWeatherAlerts } = require("../utils/weatherAlert");
@@ -7,7 +7,7 @@ const { forEachSubscription } = require("./notificationJob");
 
 // Share failed attempts too, so one outage cannot trigger a request per guild.
 function weatherDelivery(client, source, {
-  summarize = getOrCreateWeatherAlertSummary,
+  summarize = summaryCache.getOrCreateWeatherAlertSummary,
   log = logWeatherAlertAiSummary,
 } = {}) {
   const requests = new Map();
@@ -31,11 +31,10 @@ function weatherDelivery(client, source, {
       await send(messages[index], index, messages.length);
       if (index === 0 && summary && !result.cacheHit && !logged.has(alert)) {
         logged.add(alert);
-        try {
-          await log(client, { alert, summary, source });
-        } catch {
-          console.warn("[weather] AI log failed");
-        }
+        // Best effort only. Neither a slow log nor a synchronous throw may stall delivery.
+        void Promise.resolve()
+          .then(() => log(client, { alert, summary, source }))
+          .catch(() => console.warn("[weather] AI log failed"));
       }
     }
   };
