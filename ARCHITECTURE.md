@@ -19,7 +19,11 @@ SIGINT、SIGTERM 或啟動失敗共用一次關機流程。停止接受新事件
 
 [設定工具](src/utils/setup.js) 依 Guild 在程序內阻擋重疊設定，檢查使用者管理權限、同伺服器文字頻道及 bot 權限。[歡迎事件](src/events/client/guildMemberAdd.js) 在加入時再次檢查身分組階層與可指派性，只允許提及新成員。[模型](src/Model) 以 Guild 和 Channel 保存油價、兩類地震、天氣警特報和歡迎設定。送達狀態包括日期、內容或警報簽章。天氣另有摘要開關，歡迎設定包含訊息與身分組。設定沒有跨程序鎖或唯一索引，移除會清除該伺服器此類設定的所有符合紀錄。
 
-[Guild 事件](src/events/guild) 在 clientReady 註冊 Asia/Taipei 工作。[通知服務](src/services/notificationJob.js) 避免同名重複排程及 tick 重疊，關閉時發出取消訊號並等待執行中的工作。最多四個工作者處理訂閱，每個伺服器每輪只選一個有效頻道。送出前重查文件 ID、Guild、Channel 與適用的摘要旗標，送出後依相同條件儲存進度。[警特報](src/services/weatherAlertDelivery.js) 逐則完成後才寫入簽章。Discord 傳送與資料庫更新各自完成，中斷可能重送。地震來源只取各自最新一筆，停機可能漏送。只操作單一排程實例。
+[Guild 事件](src/events/guild) 在 clientReady 註冊 Asia/Taipei 工作。[通知服務](src/services/notificationJob.js) 避免同名重複排程及 tick 重疊，關閉時發出取消訊號並等待執行中的工作。最多四個工作者處理訂閱，每個伺服器每輪只選一個有效頻道。送出前重查文件 ID、Guild、Channel 與適用的摘要旗標，送出後依相同條件儲存進度。地震來源只取各自最新一筆，停機可能漏送。只操作單一排程實例。
+
+[警特報](src/services/weatherAlertDelivery.js) 依官方原文分段，首段固定預留摘要空間，後續分段不受摘要可用性影響。每段送達後，排程在該訂閱的 MongoDB 文件中依警報簽章記錄下一段索引（`AlertSegments`），寫入成功才送下一段。重啟時從已儲存的進度續傳。最後一段送達後，同一次寫入會移除分段進度並更新 `LastAlertSignatures`。只有完整來源清單才能清除已消失的警報。舊文件缺少分段欄位時沿用既有完成簽章。重新設定會清空兩者並更換 `DeliveryVersion`，即使頻道相同也能阻擋舊排程回寫。
+
+Discord 傳送與 MongoDB 寫入無法合併成一筆原子操作。若 Discord 已收件，但程序在進度寫入前中斷或寫入失敗，重試時可能重送該段。
 
 ## 錯誤與日誌
 

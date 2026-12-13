@@ -37,7 +37,7 @@ function scheduleNotification(client, { name, cronTime, run }) {
 }
 
 // Use the guild-scoped cache. Never resolve an arbitrary channel globally.
-async function forEachSubscription(client, model, signal, visit) {
+async function forEachSubscription(client, model, signal, visit, guardFields = []) {
   const rows = await model.find({}).maxTimeMS(5000).lean();
   const seen = new Set();
   const queue = rows.values();
@@ -52,9 +52,8 @@ async function forEachSubscription(client, model, signal, visit) {
 
       seen.add(row.Guild);
       const filter = { _id: row._id, Guild: row.Guild, Channel: row.Channel };
-      if (typeof row.AiSummaryEnabled === "boolean") {
-        filter.AiSummaryEnabled = row.AiSummaryEnabled;
-      }
+      // MongoDB equality to null also matches fields absent from legacy rows.
+      for (const field of guardFields) filter[field] = row[field] ?? null;
       try {
         await visit(row, {
           async send(message) {

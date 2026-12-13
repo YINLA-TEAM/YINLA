@@ -1,3 +1,4 @@
+const { randomUUID } = require("node:crypto");
 const { withGuildLock, authorize } = require("../../utils/setup");
 const {
   SlashCommandBuilder,
@@ -62,6 +63,8 @@ module.exports = {
         AiSummaryEnabled: aiSummaryEnabled,
         // 更換頻道或重新設定時，讓目前有效的警報可在新設定中推播一次。
         LastAlertSignatures: [],
+        AlertSegments: [],
+        DeliveryVersion: randomUUID(),
       },
       { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );

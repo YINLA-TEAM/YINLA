@@ -33,7 +33,7 @@ function fixture(n = 1) {
     rows.push({ _id: i, Guild: guild.id, Channel: channel.id, LastAlertSignatures: [] });
     client.guilds.cache.set(guild.id, guild);
   }
-  const match = (filter) => rows.find((row) => Object.keys(filter).every((key) => row[key] === filter[key]));
+  const match = (filter) => rows.find((row) => Object.keys(filter).every((key) => (row[key] ?? null) === filter[key]));
   const model = {
     find() {
       return {
@@ -218,6 +218,137 @@ test("only failed alerts are retried and one broken channel cannot block another
   for (const id of ["1", "2"]) {
     assert.deepEqual(f.sent.filter((event) => event.guild === id)
       .map((event) => event.message.embeds[0].data.description), ["A", "B"]);
+  }
+});
+
+function failSegment(f, guildIndex, number, code) {
+  const channel = f.channel(guildIndex);
+  const send = channel.send;
+  let attempts = 0;
+  channel.send = async (message) => {
+    if (++attempts === number) throw Object.assign(new Error("segment rejected"), { code });
+    await send(message);
+  };
+}
+
+function descriptions(f, guild = "1") {
+  return f.sent.filter((event) => event.guild === guild)
+    .map((event) => event.message.embeds[0].data.description);
+}
+
+test("partial deliveries resume in order across retries and independently per subscription", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const f = fixture(2);
+  const text = "甲".repeat(3799) + "🙂" + "乙".repeat(4094) + "末段";
+  const feed = [record(text), record("下一則")];
+  failSegment(f, 0, 2);
+  await f.push(feed);
+  assert.equal(descriptions(f).length, 1);
+  assert.equal(descriptions(f, "2").join(""), text + "下一則");
+  failSegment(f, 0, 2);
+  await f.push(feed);
+  assert.equal(descriptions(f).length, 2);
+  await f.push(feed);
+  await f.push(feed);
+  assert.deepEqual(descriptions(f), descriptions(f, "2"));
+  assert.ok(descriptions(f).every((part) => part.isWellFormed()));
+  assert.deepEqual(f.rows[0].AlertSegments, []);
+  assert.equal(f.rows[0].LastAlertSignatures.length, 2);
+});
+
+test("a restart resumes from persisted state even when summary availability flips", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const text = "甲".repeat(3799) + "🙂" + "乙".repeat(200);
+  const feed = [record(text)];
+  const { alerts } = parseWeatherAlerts(feed);
+  const alert = [...alerts.values()][0];
+  const parts = (summary) => buildWeatherAlertMessages(alert, summary)
+    .map((message) => message.embeds[0].data.description);
+  assert.deepEqual(parts(null).slice(1), parts("摘要").slice(1));
+  for (const available of [true, false]) {
+    const first = fixture();
+    first.rows[0].AiSummaryEnabled = true;
+    failSegment(first, 0, 2);
+    const result = { summary: "摘要", cacheHit: true };
+    await first.push(feed, { summarize: async () => available ? result : null });
+    assert.equal(first.rows[0].LastAlertSignatures.length, 0);
+    const restarted = fixture();
+    const WeatherSubscription = require("../src/Model/weatherAlertChannel");
+    const stored = new WeatherSubscription({ ...first.rows[0], _id: undefined });
+    await stored.validate();
+    restarted.rows[0] = JSON.parse(JSON.stringify(stored));
+    const summarize = t.mock.fn(async () => available ? null : result);
+    await restarted.push(feed, { summarize });
+    assert.equal(summarize.mock.callCount(), 0);
+    assert.deepEqual([...descriptions(first), ...descriptions(restarted)], parts(available ? "摘要" : null));
+    assert.equal(restarted.rows[0].LastAlertSignatures.length, 1);
+    assert.deepEqual(restarted.rows[0].AlertSegments, []);
+  }
+});
+
+test("progress belongs to one signature and expires only on a complete feed", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const f = fixture();
+  const a = record("甲".repeat(4200));
+  const b = record("乙".repeat(4200));
+  failSegment(f, 0, 2, 50035);
+  await f.push([a, b]);
+  assert.deepEqual(descriptions(f).map((part) => part[0]), ["甲", "乙", "乙"]);
+  await f.push([b, null]);
+  assert.equal(f.rows[0].AlertSegments.length, 1);
+  await f.push([b]);
+  assert.deepEqual(f.rows[0].AlertSegments, []);
+  await f.push([a, b]);
+  assert.equal(descriptions(f).slice(3).join(""), "甲".repeat(4200));
+});
+
+test("a checkpoint write failure stops delivery at the unconfirmed segment", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const f = fixture();
+  const feed = [record("甲".repeat(3800) + "乙".repeat(4096) + "丙")];
+  const update = f.model.updateOne;
+  f.model.updateOne = async (...args) => {
+    if (f.writes.length === 1) throw new Error("write failed");
+    return update(...args);
+  };
+  await f.push(feed);
+  assert.deepEqual(descriptions(f).map((part) => part[0]), ["甲", "乙"]);
+  f.model.updateOne = update;
+  await f.push(feed);
+  assert.deepEqual(descriptions(f).map((part) => part[0]), ["甲", "乙", "乙", "丙"]);
+  assert.deepEqual(f.rows[0].AlertSegments, []);
+});
+
+test("an invalid cursor cannot suppress an alert or retire a legacy completion", async () => {
+  const f = fixture();
+  const feed = [record("已送達"), record("新警報")];
+  const [completed, signature] = parseWeatherAlerts(feed).alerts.keys();
+  f.rows[0].LastAlertSignatures = [completed];
+  f.rows[0].AlertSegments = [{ signature, nextSegment: 99 }];
+  await f.push(feed);
+  assert.deepEqual(descriptions(f), ["新警報"]);
+  assert.deepEqual(f.rows[0].AlertSegments, []);
+  assert.deepEqual(f.rows[0].LastAlertSignatures, [completed, signature]);
+});
+
+test("a same-channel reset fences in-flight writes for legacy and versioned subscriptions", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  for (const version of [undefined, "old"]) {
+    const f = fixture();
+    if (version) f.rows[0].DeliveryVersion = version;
+    const channel = f.channel(0);
+    const send = channel.send;
+    channel.send = async (message) => {
+      await send(message);
+      f.rows[0].DeliveryVersion = "new";
+      channel.send = send;
+    };
+    const feed = [record("甲".repeat(4200))];
+    await f.push(feed);
+    assert.equal(f.writes.length, 0);
+    assert.equal(f.sent.length, 1);
+    await f.push(feed);
+    assert.equal(descriptions(f).slice(1).join(""), "甲".repeat(4200));
   }
 });
 
