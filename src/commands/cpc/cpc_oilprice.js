@@ -17,7 +17,8 @@ module.exports = {
     let message;
     try {
       message = buildCPCMessage(await fetchCPCOilPrice());
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       message = { content: "發生錯誤，請稍後再試。" };
     }
     await interaction.editReply(message);

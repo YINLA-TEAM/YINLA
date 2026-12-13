@@ -75,9 +75,11 @@ function createTranslationService({
     });
     // v3 accepts a dispatcher but drops signal and response headers. Scope
     // cancellation to one request and observe rate limits before draining.
+    let httpStatus;
     const dispatcher = client.compose((dispatch) => (options, handler) => {
       const start = handler.onResponseStart.bind(handler);
       handler.onResponseStart = (controller, status, headers, statusText) => {
+        httpStatus = status;
         respectLimit(status, headers?.["retry-after"]);
         return start(controller, status, headers, statusText);
       };
@@ -91,6 +93,10 @@ function createTranslationService({
       });
       const result = await Promise.race([deadline, google(text, { to, dispatcher, raw: true })]);
       return validateResult(result);
+    } catch (error) {
+      // v3 also uses code 502 for a malformed 200. Retain the observed status only.
+      if (error instanceof Error && httpStatus) error.status = httpStatus;
+      throw error;
     } finally {
       clearTimeout(timer);
       // Abort in-flight reads and socket setup even if the provider is stuck.
@@ -111,7 +117,9 @@ function createTranslationService({
           return await request(text, to);
         } catch (error) {
           if (!retry || attempt || error?.cause || !transient.has(error?.code) || now() < blockedUntil) {
-            throw classify(error);
+            const failure = classify(error);
+            if (error?.status) failure.status = error.status;
+            throw failure;
           }
           await delay(250 + Math.floor(Math.random() * 250));
         }

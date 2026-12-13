@@ -39,7 +39,7 @@ module.exports = {
       try {
         await replyError(interaction);
       } finally {
-        await client.sendErrorLog(error, interaction);
+        void client.sendErrorLog(error, interaction);
       }
     }
   },

@@ -402,7 +402,8 @@ module.exports = {
     let game;
     try {
       game = await cpblCached(`stats_game:${gameId}`, 15000, () => fetchGameDetail(gameId));
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       console.warn("[CPBL] Data unavailable");
       await interaction.editReply("# 🚨：擷取賽事資料發生錯誤，請稍後再試");
       return;

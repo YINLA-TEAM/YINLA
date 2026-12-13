@@ -57,6 +57,8 @@ Weather notifications include the official CWA message even when a server opts i
 
 Translation sends the selected text to an unofficial Google endpoint. Discord replies are private to the requester. Do not submit confidential or unauthorized content. Reports send the submitted title and body to the bot maintainers' configured Discord channel. For security issues use [private disclosure](SECURITY.md). See the [translation decision](docs/translation.md).
 
+For abuse investigation and troubleshooting, private operator channels can receive the invoking user's Discord ID, server name and ID, channel, command and interaction IDs, command name, time, build and filtered error diagnostics. Operational embeds exclude arguments, message text and translation content. Operators must restrict readers and define retention and deletion procedures. See the [operator checklist](docs/maintenance/operations.md).
+
 ## Self-hosting and development
 
 Use Node.js 26.15.0 LTS and npm 11.21.3. Node 24.24.0 is the tested fallback. The npm lock is authoritative. Use a clean, credential-free development environment for dependency review and tests.

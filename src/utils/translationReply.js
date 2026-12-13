@@ -53,7 +53,10 @@ async function replyWithTranslation(interaction, text, target, showOriginal, ser
     const kind = error instanceof TranslationError && Object.hasOwn(messages, error.kind)
       ? error.kind
       : "unavailable";
-    if (!["empty", "long", "unsupported"].includes(kind)) console.warn("translation", kind);
+    if (!["empty", "long", "unsupported"].includes(kind)) {
+      console.warn("translation", kind);
+      void interaction.client?.sendErrorLog?.(error, interaction);
+    }
     const locale = interaction.locale;
     const index = locale === "zh-CN" ? 1 : locale?.startsWith("en") ? 2 : 0;
     payload = { content: messages[kind][index] };

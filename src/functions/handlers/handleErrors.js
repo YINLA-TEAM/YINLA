@@ -1,23 +1,21 @@
-// Never serialize an exception, a REST payload, an interaction or a Mongo URI.
-const sources = new Set(["interactionCreate", "guildMemberAdd", "clientReady", "error", "gateway"]);
+const { context, deliver, diagnostics } = require("../../utils/operationalLogs");
 
 module.exports = (client) => {
-  let nextReport = 0;
+  const recent = new Map();
   client.sendErrorLog = async (error, interaction, source) => {
-    const label = interaction ? "interactionCreate" : sources.has(source) ? source : "event";
-    const category = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
-      ? `HTTP ${error.status}` : "failure";
-    const message = `[YINLA] ${label} ${category}`;
-    console.error(message);
-    const channelId = process.env.error_channel || process.env.logs_channel;
-    if (!channelId || Date.now() < nextReport) return;
-    nextReport = Date.now() + 30000;
     try {
-      await client.channels.cache.get(channelId)?.send({
-        content: message, allowedMentions: { parse: [] },
-      });
+      const ctx = context(client, interaction);
+      const info = diagnostics(error, source ?? (interaction ? "interactionCreate" : undefined));
+      console.error("[YINLA]", info.source, info.type, info.code, info.http);
+      const key = JSON.stringify([ctx.command, ctx.guild, ctx.channel, info]);
+      const now = Date.now();
+      if (recent.get(key) > now) return;
+      if (recent.size >= 256) recent.delete(recent.keys().next().value);
+      const until = now + 30000;
+      recent.set(key, until);
+      if (!await deliver(client, ctx, info) && recent.get(key) === until) recent.delete(key);
     } catch {
-      console.error("[YINLA] Error channel unavailable");
+      console.error("[YINLA] Error logging failed");
     }
   };
   client.on("error", (error) => client.sendErrorLog(error, null, "gateway"));

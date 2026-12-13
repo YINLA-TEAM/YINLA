@@ -31,7 +31,8 @@ module.exports = {
     try {
       const dataset = interaction.options.getString("type") === "無編號" ? "E-A0016-001" : "E-A0015-001";
       message = buildEarthquakeMessage(await fetchEarthquake(dataset));
-    } catch {
+    } catch (error) {
+      void interaction.client?.sendErrorLog?.(error, interaction);
       message = { content: "發生錯誤，請稍後再試。" };
     }
     await interaction.editReply(message);

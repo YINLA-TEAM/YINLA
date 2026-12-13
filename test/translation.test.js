@@ -44,7 +44,7 @@ test("the old unconditional JSON read throws on HTML and v3 returns a safe error
   });
   const legacy = await request(origin);
   await assert.rejects(legacy.body.json(), SyntaxError);
-  await assert.rejects(translate("example", "en"), { kind: "blocked" });
+  await assert.rejects(translate("example", "en"), { kind: "blocked", status: 403 });
   await assert.rejects(translate("example", "en"), { kind: "limited" });
   assert.equal(requests.length, 2);
 });
@@ -80,6 +80,7 @@ test("HTML with HTTP 200, invalid JSON and invalid schemas never trigger retries
       assert.ok(error instanceof TranslationError);
       assert.equal(error.kind, "invalid");
       assert.equal(error.cause, undefined);
+      assert.equal(error.status, 200);
       assert.ok(!error.stack.includes(sample));
       return true;
     });

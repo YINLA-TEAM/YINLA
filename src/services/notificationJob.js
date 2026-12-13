@@ -13,8 +13,10 @@ function scheduleNotification(client, { name, cronTime, run }) {
     if (controller.signal.aborted || pending) return pending;
     pending = Promise.resolve()
       .then(() => run(controller.signal))
-      .catch(() => {
-        if (!controller.signal.aborted) console.error(`[${name}] Poll failed`);
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error(`[${name}] Poll failed`);
+        void client.sendErrorLog?.(error, null, name);
       })
       .finally(() => { pending = undefined; });
     return pending;
@@ -37,7 +39,7 @@ function scheduleNotification(client, { name, cronTime, run }) {
 }
 
 // Use the guild-scoped cache. Never resolve an arbitrary channel globally.
-async function forEachSubscription(client, model, signal, visit, guardFields = []) {
+async function forEachSubscription(client, model, signal, visit, guardFields = [], source = "delivery") {
   const rows = await model.find({}).maxTimeMS(5000).lean();
   const seen = new Set();
   const queue = rows.values();
@@ -67,20 +69,28 @@ async function forEachSubscription(client, model, signal, visit, guardFields = [
             if (!result.matchedCount) throw new Error("Subscription changed");
           },
         });
-      } catch {
-        if (!signal.aborted) console.warn("[notifications] Delivery or checkpoint failed");
+      } catch (error) {
+        if (signal.aborted) return;
+        console.warn("[notifications] Delivery or checkpoint failed");
+        void client.sendErrorLog?.(error, { guild, channelId: channel.id }, source);
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(rows.length, 4) }, work));
 }
 
+const feeds = new Map([
+  ["priceUpdateDate", "CPC_P"],
+  ["E_LastReportContent", "E-A0015-001"],
+  ["S_LastReportContent", "E-A0016-001"],
+]);
+
 async function deliverLatest(client, model, signal, field, value, message) {
   await forEachSubscription(client, model, signal, async (row, target) => {
     if (row[field] === value) return;
     await target.send(message);
     await target.save({ [field]: value });
-  });
+  }, [], feeds.get(field));
 }
 
 module.exports = { scheduleNotification, forEachSubscription, deliverLatest };
