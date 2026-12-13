@@ -30,7 +30,7 @@
     "axios": "1.22.0",
     "cron": "4.4.2",
     "discord.js": "14.28.1",
-    "dotenv": "16.6.1",
+    "dotenv": "18.0.10",
     "html-to-md": "0.8.8",
     "mongoose": "9.13.2",
     "parse5": "8.1.1",
