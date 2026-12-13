@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const { ChannelType, MessageFlags } = require("discord.js");
 const axios = require("axios");
 const {
@@ -352,6 +353,47 @@ test("a same-channel reset fences in-flight writes for legacy and versioned subs
   }
 });
 
+test("a pending AI log cannot stall scheduled checkpoints, retries or later alerts", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const f = fixture(2);
+  for (const row of f.rows) row.AiSummaryEnabled = true;
+  const text = "甲".repeat(3800) + "末段";
+  const feed = [record(text), record("下一則")];
+  const gate = Promise.withResolvers();
+  const log = t.mock.fn(async () => {
+    await gate.promise;
+    throw new Error("private-log-error");
+  });
+  const options = {
+    summarize: async (alert) => alert.content === text ? { summary: "摘要" } : null,
+    log,
+  };
+  failSegment(f, 0, 2);
+  const first = f.push(feed, options);
+  try {
+    // All mocks except the log settle in microtasks.
+    const finished = await Promise.race([first.then(() => true), nextTurn(false)]);
+    assert.equal(log.mock.callCount(), 1);
+    assert.equal(f.rows[0].AlertSegments[0].nextSegment, 1);
+    assert.equal(f.rows[1].LastAlertSignatures.length, 2);
+    assert.ok(finished);
+    await f.push(feed, options);
+    for (const guild of ["1", "2"]) {
+      const parts = descriptions(f, guild);
+      assert.equal(parts.length, 3);
+      assert.ok(parts.join("").endsWith(text + "下一則"));
+    }
+    assert.deepEqual(f.rows[0].AlertSegments, []);
+    assert.equal(f.rows[0].LastAlertSignatures.length, 2);
+    assert.equal(log.mock.callCount(), 1);
+  } finally {
+    gate.resolve();
+    await first;
+    await nextTurn();
+  }
+  assert.deepEqual(warn.mock.calls.at(-1).arguments, ["[weather] AI log failed"]);
+});
+
 test("AI failure, invalid output and log failure preserve raw alerts without leaking subscriber IDs", async (t) => {
   t.mock.method(console, "warn", () => {});
   for (const result of [null, { summary: "@everyone" }, { summary: "簡短摘要" }]) {
@@ -365,7 +407,7 @@ test("AI failure, invalid output and log failure preserve raw alerts without lea
         if (!result) throw new Error("AI timeout");
         return result;
       },
-      log: async (client, payload) => { logs.push(payload); throw new Error("log unavailable"); },
+      log: (client, payload) => { logs.push(payload); throw new Error("log unavailable"); },
     });
     assert.equal(calls, 1);
     assert.equal(f.sent.length, 3);
@@ -508,6 +550,51 @@ test("earthquake and CPC command failures edit the ephemeral response without ex
   assert.ok(calls[0].url.endsWith("E-A0015-001"));
   assert.ok(calls[1].url.endsWith("E-A0016-001"));
   assert.ok(calls.every((call) => call.config.signal instanceof AbortSignal && call.config.maxRedirects === 0));
+});
+
+test("/weather_alert delivers all private follow-ups before a delayed AI log fails", async (t) => {
+  const weather = require("../src/commands/cwa/weather_alert");
+  const model = require("../src/Model/weatherAlertChannel");
+  const cache = require("../src/services/weatherAlertSummaryCache");
+  const prior = process.env;
+  process.env = { log_channel: "test-log" };
+  t.after(() => { process.env = prior; });
+  const warn = t.mock.method(console, "warn", () => {});
+  const text = "甲".repeat(3800) + "末段";
+  t.mock.method(axios, "get", async () => ({
+    data: { records: { record: [record(text), record("下一則")] } },
+  }));
+  t.mock.method(model, "findOne", async () => ({ AiSummaryEnabled: true }));
+  t.mock.method(cache, "getOrCreateWeatherAlertSummary", async (alert) =>
+    alert.content === text ? { summary: "摘要" } : null);
+  const gate = Promise.withResolvers();
+  const send = t.mock.fn(async () => {
+    await gate.promise;
+    throw new Error("private-log-error");
+  });
+  const replies = [];
+  const command = weather.execute({
+    guild: { id: "guild" },
+    client: { channels: { fetch: async () => ({ isTextBased: () => true, send }) } },
+    deferReply: ({ flags }) => assert.equal(flags, MessageFlags.Ephemeral),
+    editReply: (message) => replies.push(message),
+    followUp: (message) => {
+      assert.equal(message.flags, MessageFlags.Ephemeral);
+      replies.push(message);
+    },
+  });
+  try {
+    const finished = await Promise.race([command.then(() => true), nextTurn(false)]);
+    assert.equal(send.mock.callCount(), 1);
+    assert.equal(replies.length, 3);
+    assert.ok(finished);
+    assert.ok(replies.map((msg) => msg.embeds[0].data.description).join("").endsWith(text + "下一則"));
+  } finally {
+    gate.resolve();
+    await command;
+    await nextTurn();
+  }
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [["[weather] AI log failed"]]);
 });
 
 test("weather command reports provider errors distinctly and keeps every follow-up private", async (t) => {
