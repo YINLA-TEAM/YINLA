@@ -2,8 +2,6 @@ const {
   ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
-  MediaGalleryBuilder,
-  MediaGalleryItemBuilder,
   SeparatorSpacingSize,
   ActionRowBuilder,
   ButtonBuilder,
@@ -12,8 +10,6 @@ const {
 } = require("discord.js");
 const { parseFragment, findAll, text } = require("../utils/html");
 const axios = require("axios");
-
-const CPC_LOGO = "https://ws.cpc.com.tw/001/Upload/OldFile/Files/Upload/1/relpic/9110/69272/135ca677-7684-45ac-960a-262635179346.png";
 
 function parseMonthDayToUnix(value, now = Date.now()) {
   const match = value.match(/(\d{1,2})月(\d{1,2})日/);
@@ -94,10 +90,6 @@ function buildCPCMessage(oil) {
     `-# 以上價格僅供參考，實際價格以中油官網為準・資料來源：台灣中油`
   );
 
-  const cpc_logo = new MediaGalleryBuilder().addItems([
-    new MediaGalleryItemBuilder().setURL(CPC_LOGO),
-  ]);
-
   const cpc_url = new ActionRowBuilder().addComponents([
     new ButtonBuilder()
       .setLabel("台灣中油官網")
@@ -113,7 +105,6 @@ function buildCPCMessage(oil) {
     .setId(1)
     .setAccentColor(oil_color)
     .setSpoiler(false)
-    .addMediaGalleryComponents(cpc_logo)
     .addTextDisplayComponents(oil_header)
     .addSeparatorComponents((separator) =>
       separator.setSpacing(SeparatorSpacingSize.Small)
@@ -132,4 +123,4 @@ function buildCPCMessage(oil) {
   };
 }
 
-module.exports = { CPC_LOGO, fetchCPCOilPrice, parseCPCOilPrice, parseMonthDayToUnix, buildCPCMessage };
+module.exports = { fetchCPCOilPrice, parseCPCOilPrice, parseMonthDayToUnix, buildCPCMessage };

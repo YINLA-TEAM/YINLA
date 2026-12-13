@@ -1,4 +1,3 @@
-const { CPC_LOGO } = require("../../services/cpcPrice");
 const { EmbedBuilder, MessageFlags } = require("discord.js");
 
 module.exports = {
@@ -12,7 +11,6 @@ module.exports = {
         name: `YINLA`,
         iconURL: client.user.displayAvatarURL(),
       })
-      .setThumbnail(CPC_LOGO)
       .setDescription(`查詢台灣中油公布的各類油品價格與實施日期。`);
 
     if (interaction.values?.[0] === `oilPrice`) {

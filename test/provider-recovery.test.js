@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const axios = require("axios");
-const { MessageFlags } = require("discord.js");
+const { ComponentType, MessageFlags } = require("discord.js");
 const { parseCPCOilPrice } = require("../src/services/cpcPrice");
 const metro = require("../src/commands/publicTransport/trtc");
 
@@ -23,6 +23,18 @@ async function execute(command) {
   return reply;
 }
 
+function checkOilLayout(message) {
+  const { TextDisplay, Separator, ActionRow } = ComponentType;
+  const items = message.components[0].components;
+  assert.deepEqual(items.map(item => item.type), [
+    TextDisplay, Separator, TextDisplay, Separator, TextDisplay, ActionRow,
+  ]);
+  assert.match(items[0].content, /<t:\d+>/);
+  assert.deepEqual(items.at(-1).components.map(button => button.url), [
+    "https://www.cpc.com.tw/", "https://www.cpc.com.tw/HistoryPrice/469",
+  ]);
+}
+
 test("CPC query requests the current first-party feed and renders six prices and working links", async t => {
   const get = t.mock.method(axios, "get", async () => ({ data: prices }));
   const message = await execute(require("../src/commands/cpc/cpc_oilprice"));
@@ -35,8 +47,7 @@ test("CPC query requests the current first-party feed and renders six prices and
   const body = JSON.stringify(message.components);
   for (const price of ["31.2", "32.7", "34.7", "29.9", "16.3"]) assert.ok(body.includes(price));
   assert.match(body, /本週汽油價格不調整/);
-  assert.match(body, /HistoryPrice\/469/);
-  assert.doesNotMatch(body, /ff201a11/);
+  checkOilLayout(message);
 });
 
 test("CPC does not invent unchanged prices for unrecognized adjustments", () => {
@@ -122,6 +133,7 @@ test("weekly CPC retries an unconfirmed destination after restart without resend
   assert.deepEqual(sent.map(([id]) => id), ["a", "b"]);
   assert.deepEqual(rows.map(r => r.priceUpdateDate), ["12月14日", "12月14日"]);
   for (const [, message] of sent) {
+    checkOilLayout(message);
     assert.match(JSON.stringify(message.components), /31\.2/);
     assert.deepEqual(message.allowedMentions.parse, []);
   }

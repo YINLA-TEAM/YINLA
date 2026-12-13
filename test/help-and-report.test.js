@@ -53,6 +53,11 @@ test("all help categories and child menus serialize and return one private reply
   assert.ok(routes.has("news:news_weather"));
 });
 
+test("CPC help omits the unrelated campaign thumbnail", async () => {
+  const message = await select(byId.get("cpc"), "oilPrice");
+  assert.equal(message.embeds[0].thumbnail, undefined);
+});
+
 test("expired or missing help menu values are acknowledged instead of timing out", async () => {
   assert.equal(byId.size, 9);
   for (const menu of menus) {
