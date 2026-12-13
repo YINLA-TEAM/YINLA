@@ -2,25 +2,40 @@ const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js"
 const { request } = require("../../utils/http");
 const { parseFragment, findAll, attr, text } = require("../../utils/html");
 
-const base = "https://web.metro.taipei/c/servicerealstatus2023.asp";
+const base = "https://web.metro.taipei/pages2026/WebAbnormal";
+
+const lines = new Map([
+  ["文湖線", "BR"], ["淡水信義線", "R"], ["松山新店線", "G"],
+  ["中和新蘆線", "O"], ["板南線", "BL"], ["環狀線", "Y"],
+]);
 
 function parseStatus(html) {
   const page = parseFragment(html);
-  const routes = findAll(page, ".route").map((node) => {
-    const name = text(findAll(node, ".routetitle")[0]);
-    const tag = text(findAll(node, ".routebox")[0]);
-    const status = attr(findAll(findAll(node, ".statusimg")[0], "img")[0], "title");
-    if (!name || !tag || !status) throw new Error("Incomplete metro status");
+  const current = findAll(page, ".realstatusdetail__item");
+  const legacy = !current.length;
+  const seen = new Set();
+  const routes = (legacy ? findAll(page, ".route") : current).map((node) => {
+    const name = text(findAll(node, legacy ? ".routetitle" : ".realstatusdetail__line")[0]);
+    const tag = legacy ? text(findAll(node, ".routebox")[0]) : lines.get(name);
+    const icons = findAll(findAll(node, legacy ? ".statusimg" : ".realstatus__img")[0], "img");
+    const status = attr(icons[0], "title")?.trim();
+    if (!name || !tag || !status || seen.has(name) || icons.length !== 1) throw new Error("Incomplete metro status");
+    seen.add(name);
     const label = status.startsWith(name) ? status.slice(name.length) : status;
+    if (!label || label.length > 100) throw new Error("Incomplete metro status");
     const icon = new Map([
       ["目前正常營運", "🟢"], ["目前非營運時間", "⚪️"], ["系統異常", "🟠"],
     ]).get(label) ?? "🟡";
     return `**${tag}** - **${name}**：${icon} ${label}`;
   });
   if (!routes.length) throw new Error("Missing metro routes");
-  const marquee = findAll(findAll(page, "#abgne_marquee")[0], "marquee")[0];
-  const announcement = text(marquee) || "目前沒有公告事項";
-  const href = attr(findAll(marquee, "a")[0], "href");
+  if (!legacy && seen.size !== lines.size) throw new Error("Incomplete metro status");
+  const notice = legacy ? findAll(findAll(page, "#abgne_marquee")[0], "marquee")[0]
+    : findAll(page, ".realstatus__desc")[0];
+  const announcement = text(notice) || "目前沒有公告事項";
+  if (announcement.length > 2500) throw new Error("Oversized metro announcement");
+  const href = legacy ? attr(findAll(notice, "a")[0], "href")
+    : attr(findAll(findAll(page, ".abnormalpic")[0], "img")[0], "src");
   let image;
   if (href && URL.canParse(href, base)) {
     const url = new URL(href, base);
@@ -59,7 +74,7 @@ module.exports = {
     if (data.image) routeEmbed.setImage(data.image);
 
     await interaction.editReply({
-      embeds: [routeEmbed]
+      embeds: [routeEmbed], allowedMentions: { parse: [] },
     });
   }
 }

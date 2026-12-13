@@ -13,6 +13,8 @@ const {
 const { parseFragment, findAll, text } = require("../utils/html");
 const axios = require("axios");
 
+const CPC_LOGO = "https://ws.cpc.com.tw/001/Upload/OldFile/Files/Upload/1/relpic/9110/69272/135ca677-7684-45ac-960a-262635179346.png";
+
 function parseMonthDayToUnix(value, now = Date.now()) {
   const match = value.match(/(\d{1,2})月(\d{1,2})日/);
   if (!match) throw new Error("Missing CPC update date");
@@ -29,7 +31,7 @@ function parseMonthDayToUnix(value, now = Date.now()) {
 
 async function fetchCPCOilPrice(signal) {
   const { data } = await axios.get(
-    "https://www.cpc.com.tw/GetOilPriceJson.aspx?type=TodayOilPriceString",
+    "https://www-siteapi.cpc.com.tw/1/CommonOilPriceAPI?handler=TodayOilPriceString",
     {
       maxRedirects: 0,
       maxContentLength: 128 * 1024,
@@ -50,7 +52,8 @@ function parseCPCOilPrice(data) {
   const amount = adjustment && findAll(adjustment, "i")[0];
   const direction = sys ? text(sys) : "";
   const rate = amount ? text(amount) : "";
-  if (!sys || !/^[0-9.＋+－元-]{0,12}$/.test(rate)) {
+  if (!["調漲", "調降", "不調整"].includes(direction) ||
+      (direction !== "不調整" && !/^[＋+－-]?[0-9]{1,3}(?:[.][0-9]{1,3})?元?$/.test(rate))) {
     throw new Error("Invalid CPC adjustment");
   }
   const prices = [1, 2, 3, 4, 5, 6].map((id) => {
@@ -92,9 +95,7 @@ function buildCPCMessage(oil) {
   );
 
   const cpc_logo = new MediaGalleryBuilder().addItems([
-    new MediaGalleryItemBuilder().setURL(
-      "https://ws.cpc.com.tw/001/Upload/1/sites/pagebackimage/ff201a11-44a7-4d52-970d-b5e747044b4b.png"
-    ),
+    new MediaGalleryItemBuilder().setURL(CPC_LOGO),
   ]);
 
   const cpc_url = new ActionRowBuilder().addComponents([
@@ -105,7 +106,7 @@ function buildCPCMessage(oil) {
     new ButtonBuilder()
       .setLabel("油價歷史資訊")
       .setStyle(ButtonStyle.Link)
-      .setURL("https://www.cpc.com.tw/historyprice.aspx?n=2890"),
+      .setURL("https://www.cpc.com.tw/HistoryPrice/469"),
   ]);
 
   const oil_container = new ContainerBuilder()
@@ -131,4 +132,4 @@ function buildCPCMessage(oil) {
   };
 }
 
-module.exports = { fetchCPCOilPrice, parseCPCOilPrice, parseMonthDayToUnix, buildCPCMessage };
+module.exports = { CPC_LOGO, fetchCPCOilPrice, parseCPCOilPrice, parseMonthDayToUnix, buildCPCMessage };
