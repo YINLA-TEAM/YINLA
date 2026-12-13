@@ -144,7 +144,8 @@ function buildWeatherAlertMessages(alert, summary = null) {
   let remaining = alert.content;
   const messages = [];
   do {
-    let size = summary ? 3800 : 4096;
+    // Reserve the first segment's summary space even on a provider outage.
+    let size = messages.length === 0 ? 3800 : 4096;
     if (/[\uD800-\uDBFF]/.test(remaining.charAt(size - 1))) size--;
     const part = { ...alert, content: remaining.slice(0, size) };
     messages.push({ embeds: [buildWeatherAlertEmbed(part, summary)], allowedMentions: { parse: [] } });

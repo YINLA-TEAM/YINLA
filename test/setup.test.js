@@ -50,6 +50,13 @@ for (const [index, name] of commands.entries()) {
     assert.equal(writes[0].Guild, "guild");
     assert.equal(writes[0].Channel, "channel");
     assert.equal(input.replies.length, 1);
+    if (name === "weather-alert") {
+      await command.execute(input);
+      assert.deepEqual(writes[1].LastAlertSignatures, []);
+      assert.deepEqual(writes[1].AlertSegments, []);
+      assert.ok(writes[0].DeliveryVersion);
+      assert.notEqual(writes[0].DeliveryVersion, writes[1].DeliveryVersion);
+    }
   });
 }
 
