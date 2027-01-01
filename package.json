@@ -27,7 +27,7 @@
   "homepage": "https://github.com/YINLA-TEAM/YINLA#readme",
   "dependencies": {
     "@iamtraction/google-translate": "3.0.0",
-    "axios": "1.22.0",
+    "axios": "1.23.0",
     "cron": "4.4.2",
     "discord.js": "14.28.1",
     "dotenv": "18.0.10",
